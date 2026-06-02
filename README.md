@@ -1,4 +1,4 @@
-# 🎯 RGBT Fusion Weapon Tracking (VT-MOT)
+# 🎯 Adaptive RGBT Target Tracking (VT-MOT)
 
 [![Python 3.8+](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/downloads/)
 [![PyTorch 2.0+](https://img.shields.io/badge/pytorch-2.0+-red.svg)](https://pytorch.org/)
@@ -147,7 +147,7 @@ If you utilize this architecture or dataset structure in your research, please a
 ```bibtex
 @software{rgbt_gated_fusion_2025,
   author = {Mai Phuoc Minh Tai},
-  title = {RGBT Fusion Weapon Tracking: Gated Spatial Fusion V3},
+  title = {Adaptive RGBT Target Tracking: Gated Spatial Fusion V3},
   year = {2025},
   publisher = {GitHub},
   url = {https://github.com/zok213/tracking-weapon}
