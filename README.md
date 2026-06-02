@@ -92,8 +92,8 @@ Our training strategy utilizes a massive, multi-source dataset comprising over *
 ### 1. Environment Setup
 ```bash
 # Clone the repository
-git clone https://github.com/zok213/tracking-weapon.git
-cd tracking-weapon
+git clone https://github.com/zok213/Advanced-Multi-Modal-Target-Tracking-for-Degraded-Environments.git
+cd Advanced-Multi-Modal-Target-Tracking-for-Degraded-Environments
 
 # Install the modified Ultralytics library containing our Gated Fusion
 pip install -e ./YOLOv11-RGBT
@@ -150,7 +150,7 @@ If you utilize this architecture or dataset structure in your research, please a
   title = {Adaptive RGBT Target Tracking: Gated Spatial Fusion V3},
   year = {2025},
   publisher = {GitHub},
-  url = {https://github.com/zok213/tracking-weapon}
+  url = {https://github.com/zok213/Advanced-Multi-Modal-Target-Tracking-for-Degraded-Environments}
 }
 ```
 
