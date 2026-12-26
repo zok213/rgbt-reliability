@@ -3,10 +3,11 @@
 Every equation below matches the exact implementation line-for-line:
 - Fusion modules: [`YOLOv11-RGBT/ultralytics/nn/modules/block.py`](../YOLOv11-RGBT/ultralytics/nn/modules/block.py)
 - Auxiliary losses: [`rgbt_core/gate_supervision.py`](../rgbt_core/gate_supervision.py)
+- Coarse geometric registration: [`rgbt_core/registration.py`](../rgbt_core/registration.py)
 - YOLO26-aligned components: [`YOLOv11-RGBT/ultralytics/utils/yolo26_components.py`](../YOLOv11-RGBT/ultralytics/utils/yolo26_components.py)
 - Detection head: [`YOLOv11-RGBT/ultralytics/nn/modules/head.py`](../YOLOv11-RGBT/ultralytics/nn/modules/head.py)
 - Tracker (`V1/V2/V3`): [`rgbt_core/tracker.py`](../rgbt_core/tracker.py)
-- Trainer & `L_align`: [`tools/train.py`](../tools/train.py)
+- Trainer & cosine `L_align`: [`tools/train.py`](../tools/train.py)
 
 ---
 
@@ -149,13 +150,35 @@ where $r^2 = (\hat{w}_m - \mathrm{AvgPool}_{3\times 3}(\hat{w}_m))^2$ (detached 
 
 *(Note: All `active_*` buffers are cleared in a `finally` block so EMA `deepcopy` never retains autograd graphs.)*
 
-### 5.2 Self-Supervised Shift Registration Loss (`L_align`)
+### 5.2 Self-Supervised Shift Registration Loss (`L_align`) & Cosine Decay Schedule
 
 Rolling an IR tensor by integer pixel shift $(\Delta y, \Delta x)$ moves features to $(y + \Delta y,\, x + \Delta x)$. To sample back at the original coordinate under normalized `grid_sample` coordinates in $[-1, 1]$, the exact target normalized offset is $(t_x, t_y) = (2\Delta x / W,\, 2\Delta y / H)$ (anchored at $(0, 0)$ on unshifted batches):
 
 ```math
-\mathcal{L}_{\mathrm{align}} = \frac{\lambda_{\mathrm{align}}}{L}\sum_{\ell=1}^{L}\Big(\mathrm{SmoothL1}(\Delta f_x^{(\ell)}, t_x) + \mathrm{SmoothL1}(\Delta f_y^{(\ell)}, t_y) + 0.05\,\mathbb{I}_{|\Delta x|+|\Delta y|>0}\,\mathrm{BCE}(R^{(\ell)}, 1)\Big).
+\mathcal{L}_{\mathrm{align}}(e) = \frac{\lambda_{\mathrm{align}}(e)}{L}\sum_{\ell=1}^{L}\Big(\mathrm{SmoothL1}(\Delta f_x^{(\ell)}, t_x) + \mathrm{SmoothL1}(\Delta f_y^{(\ell)}, t_y) + 0.05\,\mathbb{I}_{|\Delta x|+|\Delta y|>0}\,\mathrm{BCE}(R^{(\ell)}, 1)\Big).
 ```
+
+To prevent constant high $\lambda_{\mathrm{align}}$ from over-regularizing `Clean` and `Drop-RGB` gradients after `flow_conv` converges, `compute_align_weight` (`tools/train.py`) implements a hold-and-cosine decay schedule with progress $p = e / \max(E - 1, 1)$, hold fraction $h$ (default `0.20`), and floor ratio $r_{\min}$ (default `0.05`):
+
+```math
+\lambda_{\mathrm{align}}(e) = \begin{cases}
+\lambda_0, & p \le h, \\[4pt]
+\lambda_0 \!\left(r_{\min} + (1 - r_{\min})\,\dfrac{1 + \cos\!\big(\pi\,\frac{p - h}{1 - h}\big)}{2}\right), & p > h.
+\end{cases}
+```
+
+### 5.3 Upstream Coarse Cross-Modal Registration (`CoarseRGBTRegistrar`)
+
+Because `GatedSpatialFusion_V5` compensates bounded feature-level translations ($\pm s_{\max}$), large FoV/scale/rotation/homography mismatches are aligned upstream in `rgbt_core/registration.py` via polarity-invariant Scharr gradient magnitude maps:
+
+```math
+\mathbf{E}(\mathbf{I}) = \mathrm{clip}\!\left(\frac{\sqrt{(\nabla_x \mathbf{G}_\sigma * \mathbf{I})^2 + (\nabla_y \mathbf{G}_\sigma * \mathbf{I})^2}}{P_{99}},\; 0,\; 1\right).
+```
+
+An optional Hann-windowed `cv2.phaseCorrelate` translation seed initializes multi-scale `cv2.findTransformECC` ($\mathrm{scales} \in \{0.25, 0.5, 1.0\}$) with motion model $\mathbf{W} \in \{\text{translation}, \text{euclidean}, \text{affine}, \text{homography}\}$. Under OpenCV's inverse-map convention ($\mathbf{W}$ maps template RGB $\to$ input IR), resampling IR into RGB coordinates uses `cv2.WARP_INVERSE_MAP`. Estimated warps are accepted **only** when:
+1. Edge energy satisfies $\sigma(\mathbf{E}_{\mathrm{rgb}}) \ge \tau_e$ and $\sigma(\mathbf{E}_{\mathrm{ir}}) \ge \tau_e$ (`min_edge_std = 1e-3`).
+2. Geometric plausibility holds: $|\det(\mathbf{W}_{2\times 2})| \in [0.45, 2.2]$ and max corner displacement $\le 0.35\,\max(H, W)$.
+3. Masked zero-mean edge NCC strictly improves: $\mathrm{NCC}(\mathbf{E}_{\mathrm{rgb}}, \mathcal{W}^{-1}(\mathbf{E}_{\mathrm{ir}})) \ge \mathrm{NCC}_{\mathrm{before}} + \delta_{\mathrm{ncc}}$ (`min_ncc_gain = 0.01`); otherwise the module falls back cleanly to the identity matrix.
 
 ---
 

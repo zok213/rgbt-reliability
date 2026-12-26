@@ -118,7 +118,64 @@ Zero-init `model.eval()` test on a composite half-night (left) / half-day (right
 
 ---
 
-## 7. Exact Reproduction Commands
+## 7. Cycle 5 — 3-Seed `512px` `mean ± std`, Cosine `L_align`, Coarse Registration & Quantization
+
+All Cycle-5 runs use commit `739b778` (with `M3FD` `seed=42` from identical hyperparameters on `7d129d2`), `Tesla T4` (`15360 MiB`, `PyTorch 2.14.1+cu130`, `ORT 1.32.0`) unless noted as local CPU/`MX550`. Sample std uses `ddof=1`.
+
+### A. 3-Seed `M3FD_RGBT` (`400/120`, `512×512`, `30ep`, `seeds 42/43/44`, `shift_range=4`)
+
+| Model | Clean `mAP@50` | `mAP@50:95` | Recall | `Glare-Only` (`n=2`)* | `Corrupt+Shift` | `Drop-RGB` | Eval AUROC |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `yolo11n-concat` | **`0.5250 ± 0.0401`** | **`0.3128 ± 0.0193`** | **`0.6380 ± 0.0087`** | `0.4287 ± 0.0412` | **`0.3529 ± 0.0136`** | `0.3795 ± 0.1676` | `0.5000 ± 0.0000` |
+| **`yolo11n-v5`** | `0.4720 ± 0.0075` | `0.2886 ± 0.0024` | `0.6235 ± 0.0051` | **`0.4526 ± 0.0117`** | `0.3506 ± 0.0147` (`74.3%`) | **`0.4249 ± 0.0380`** | **`0.9852 ± 0.0040`** |
+| `yolo26n-v5` (`o2o`) | `0.4162 ± 0.0087` | `0.2293 ± 0.0106` | `0.6132 ± 0.0293` | `0.3767 ± 0.0107` | `0.2594 ± 0.0367` | `0.3671 ± 0.0333` | **`0.9933 ± 0.0050`** |
+| `yolo26n-v5` (`o2m` aux) | `0.4599 ± 0.0355` | — | — | — | — | — | — |
+
+*\*`Glare-Only` and `Shift-Only` decoupled evaluation modes were evaluated on seeds `43` and `44` (`n=2`).*
+
+### B. `yolo26n-v5` Longer-Horizon `o2m -> o2o` Head-Gap Trajectory (`M3FD_RGBT`, `seed=42`, `Tesla T4`)
+
+| Epochs | Res | `o2m` Aux `mAP@50` | `o2o` E2E `mAP@50` | Head Gap (`o2m − o2o`) | `o2o` `50:95` | Recall | `Glare-Only` | `Corrupt+Shift` | `Drop-RGB` | Eval AUROC |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `20` *(C3)* | `320` | `0.2938` | `0.2066` | **`+0.0872`** | `0.0919` | `0.4918` | — | `0.1161` | `0.1808` | `0.9503` |
+| `30` *(C4)* | `512` | `0.4735` | `0.4102` | **`+0.0633`** | `0.2369` | `0.5818` | — | `0.2209` | `0.3745` | **`0.9968`** |
+| **`60` *(C5)*** | `512` | **`0.4967`** | **`0.4709`** | **`+0.0258` (`-59.2%`)** | **`0.2798`** | **`0.6605`** | **`0.4532`** | **`0.3027`** | **`0.4201`** | **`0.9854`** |
+
+### C. `NIICU_RGBT` Cosine `L_align` (`140/40`, `512×512`, `20ep`, `--shift-range 8`, `Tesla T4`)
+
+| Setting | Seeds | Clean `mAP@50` | `Glare-Only` | `Shift-Only` | `Corrupt+Shift` | `Drop-RGB` | Eval AUROC |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `yolo11n-concat` | `3` (`42–44`) | **`0.8946 ± 0.0086`** | `0.7489 ± 0.0110` | **`0.6987 ± 0.0284`** | **`0.4773 ± 0.0206`** | `0.3876 ± 0.1384` | `0.5000 ± 0.0000` |
+| `yolo11n-v5` (`cosine w=2.0`) | `3` (`42–44`) | `0.8709 ± 0.0376` | `0.7599 ± 0.0422` | `0.5310 ± 0.3140` | `0.3312 ± 0.1811` | `0.2293 ± 0.3972` | **`0.9916 ± 0.0107`** |
+| **`yolo11n-v5` (`cosine w=5.0`)** | `1` (`42`) | **`0.8883`** | **`0.8015`** | `0.4431` | `0.3793` | **`0.7760` (`2.05×`)** | **`0.9945`** |
+
+### D. Upstream Coarse Cross-Modal Registration (`CoarseRGBTRegistrar`, `40` real frames each, `320px`)
+
+| Dataset & Motion Model | Scenario | Accept (%) | Corner RMSE Before -> After (`px`) | Median After (`px`) | Reduction | Within `±8 px` | NCC Before -> After | Latency (ms) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `M3FD_RGBT` (`affine`) | `large_translation` | `100.0%` | `22.59 ->` **`1.16`** | `0.95` | **`-94.9%`** | `0.0% ->` **`100.0%`** | `0.2071 -> 0.7395` | `37.71` |
+| `M3FD_RGBT` (`affine`) | `fov_scale_rot_shift` | `97.5%` | `26.67 ->` **`2.14`** | `0.99` | **`-92.0%`** | `0.0% ->` **`95.0%`** | `0.2364 -> 0.7349` | `43.81` |
+| `M3FD_RGBT` (`affine`) | `corrupted_ir_safety` | `10.0%` | — (`90.0%` fallback) | — | — | — | `0.0005 -> 0.0030` | `22.98` |
+| `M3FD_RGBT` (`homography`) | `projective_homography` | `100.0%` | `14.42 ->` **`2.03`** | `1.67` | **`-86.0%`** | `5.0% ->` **`97.5%`** | `0.3382 -> 0.7406` | `78.21` |
+| `M3FD_RGBT` (`homography`) | `corrupted_ir_safety` | `2.5%` | — (`97.5%` fallback) | — | — | — | `0.0005 -> 0.0010` | `64.03` |
+| `NIICU_RGBT` (`affine`) | `large_translation` | `100.0%` | `22.59 ->` **`2.89`** | `1.15` | **`-87.2%`** | `0.0% ->` **`95.0%`** | `0.1492 -> 0.4296` | `42.45` |
+| `NIICU_RGBT` (`affine`) | `fov_scale_rot_shift` | `100.0%` | `26.67 -> 7.91` | `1.31` | **`-70.3%`** | `0.0% -> 82.5%` | `0.1554 -> 0.4090` | `46.08` |
+| `NIICU_RGBT` (`affine`) | `corrupted_ir_safety` | `25.0%` | — (`75.0%` fallback) | — | — | — | `-0.0005 -> 0.0089` | `25.38` |
+
+### E. `ONNXRuntime` `FP32` vs `FP16-weight` vs Static `INT8 QDQ` (`80` real `M3FD_RGBT` val images, `opset=17`, `dynamo=False`)
+
+| Resolution & Stack | Precision | Size (MB) | Compression | ORT CPU (ms) | FPS | Speedup vs FP32 | Val `mAP@50` | Val `mAP@50:95` |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `320px` (`PyTorch 2.5.1`, `ORT 1.24.1`) | `FP32` | `16.35` | `1.00×` | **`41.94`** | **`23.84`** | `1.00×` | `0.2066` | `0.0919` |
+| `320px` (`PyTorch 2.5.1`, `ORT 1.24.1`) | `FP16-w` *(Cast)* | `8.33` | `1.96×` | `90.17` | `11.09` | `0.47×` | `0.2065` | `0.0918` |
+| `320px` (`PyTorch 2.5.1`, `ORT 1.24.1`) | `INT8 QDQ` (`24` cal) | **`4.79`** | **`3.41×`** | `46.13` | `21.68` | `0.91×` | **`0.2086`** | **`0.0955`** |
+| `512px` (`PyTorch 2.14.1`, `ORT 1.32.0`) | `FP32` | `16.42` | `1.00×` | `186.39` | `5.37` | `1.00×` | `0.4277` | `0.2330` |
+| `512px` (`PyTorch 2.14.1`, `ORT 1.32.0`) | **`FP16-w` *(Cast)*** | `8.40` | `1.95×` | **`131.70`** | **`7.59`** | **`1.42×`** | **`0.4278`** | **`0.2334`** |
+| `512px` (`PyTorch 2.14.1`, `ORT 1.32.0`) | `INT8 QDQ` (`24` cal) | **`4.85`** | **`3.38×`** | `166.68` | `6.00` | `1.12×` | `0.3898` | `0.2201` |
+
+---
+
+## 8. Exact Reproduction Commands
 
 ```bash
 # Unit & integration tests

@@ -5,12 +5,15 @@ This document describes the verified dual-stream RGB + Thermal architectures imp
 - Detection head (`end2end`, `reg_max=1` + `nn.Softplus()`): [`YOLOv11-RGBT/ultralytics/nn/modules/head.py`](../YOLOv11-RGBT/ultralytics/nn/modules/head.py)
 - Model YAMLs: [`YOLOv11-RGBT/ultralytics/cfg/models/11-RGBT/`](../YOLOv11-RGBT/ultralytics/cfg/models/11-RGBT/) and [`YOLOv11-RGBT/ultralytics/cfg/models/26/`](../YOLOv11-RGBT/ultralytics/cfg/models/26/)
 - Training components (`STAL`, `ProgE2EDetectLoss`, `MuSGD`): [`YOLOv11-RGBT/ultralytics/utils/yolo26_components.py`](../YOLOv11-RGBT/ultralytics/utils/yolo26_components.py)
-- Auxiliary loss & online tracker: [`rgbt_core/gate_supervision.py`](../rgbt_core/gate_supervision.py) and [`rgbt_core/tracker.py`](../rgbt_core/tracker.py)
+- Auxiliary loss, coarse registration & online tracker: [`rgbt_core/gate_supervision.py`](../rgbt_core/gate_supervision.py), [`rgbt_core/registration.py`](../rgbt_core/registration.py), and [`rgbt_core/tracker.py`](../rgbt_core/tracker.py)
 
 ---
 
 ## 1. Dual-Stream Multi-Scale Pipeline
 
+0. **Upstream Coarse Geometric Registration (`rgbt_core/registration.py`, Optional Pre-Stage):**
+   - For cameras with large cross-sensor FoV, scale, rotation, or projective homography mismatch (exceeding `±max_shift_px`), `CoarseRGBTRegistrar` aligns raw IR to RGB coordinates via polarity-invariant Scharr gradient magnitude maps, optional Hann-windowed `cv2.phaseCorrelate` seeding, and multi-scale `cv2.findTransformECC` (`translation`, `euclidean`, `affine`, or `homography`) guarded by edge-energy, determinant/displacement, and masked edge-NCC safety gates.
+   - `GatedSpatialFusion_V5` then handles fine local parallax within `±max_shift_px` via residual `grid_sample` flow supervised by cosine-decayed `L_align`.
 1. **Input Multiplexing (`L00`, `ch: 4` or `6`):**
    - `SilenceChannel(0, 3)` extracts visible RGB `(B, 3, H, W)`.
    - `SilenceChannel(3, 4)` extracts 1-channel thermal IR `(B, 1, H, W)` (or `SilenceChannel(3, 6)` for 3-channel false-color thermal in `yolo26-RGBT-v4-6c.yaml`).
@@ -31,7 +34,7 @@ This document describes the verified dual-stream RGB + Thermal architectures imp
 
 | Capability | `GatedSpatialFusion_V3` | `GatedSpatialFusion_V4` | `GatedSpatialFusion_V5` *(Recommended)* |
 | :--- | :--- | :--- | :--- |
-| **Alignment** | None | Bounded residual flow (`grid_sample`, `±max_shift_px`) + shared-space `GroupNorm` reliability gate `R` | Same as `V4` + optional self-supervised `L_align` (`--align-loss-weight`) |
+| **Alignment** | None | Bounded residual flow (`grid_sample`, `±max_shift_px`) + shared-space `GroupNorm` reliability gate `R` | Same as `V4` + cosine-decayed **`L_align`** (pairs with upstream `CoarseRGBTRegistrar`) |
 | **Uncertainty Head** | `Dropout2d(0.2)` deviation *(collapses to `0.0` in `eval()`)* | Deterministic spatial aleatoric log-variance *(active in `train()` & `eval()`)* | Same as `V4` (`0.980–0.997` eval AUROC) |
 | **Illumination Prior** | Global scalar `GAP(RGB)` | Dense spatial `[luminance, local_contrast]` map `(B, 1, H, W)` | Same as `V4` |
 | **Aggregation** | Additive `w_r * F_r + w_t * F_t` (`2C -> C`) | Additive + zero-init gated complementary residual | **Unit-gain Reliability-Gated `Concat` (`2C`) + `Conv1x1` + `SE`** |

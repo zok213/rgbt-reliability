@@ -4,7 +4,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-1b4f9c.svg)](https://www.python.org/)
 [![PyTorch 2.0+](https://img.shields.io/badge/PyTorch-2.0%2B-ee4c2c.svg)](https://pytorch.org/)
 [![Backbone YOLO26-RGBT](https://img.shields.io/badge/Backbone-YOLO11%20%7C%20YOLO26--RGBT-1a2744.svg)](https://github.com/ultralytics/ultralytics)
-[![Unit Tests](https://img.shields.io/badge/Tests-16%2F16%20Passing-0f766e.svg)](tests/)
+[![Unit Tests](https://img.shields.io/badge/Tests-20%2F20%20Passing-0f766e.svg)](tests/)
 [![License AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
 
 ## Abstract
@@ -17,11 +17,12 @@ Every number, equation, parameter count, latency figure, and failure mode in thi
 
 | Finding | Measured Result | Evidence |
 | :--- | :--- | :--- |
-| **Eval-Time Corruption Detection** | **`0.9968` AUROC** (`yolo26n-v5`, `512px`, `Tesla T4`) vs `0.5000` (`Concat`/`V3`) | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) |
-| **Cross-Dataset Drop-RGB (`NIICU_RGBT`, `512px`)** | `yolo11n-v5`: **`0.9047` `mAP@50` (`+2.08 pp`), `0.4291` `50:95` (`+22.5%`)** over `Concat` | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) |
-| **Self-Supervised `L_align` Shift Recovery** | Cuts `flow_conv` MAE **`61.82 -> 16.04 px` (`-74.1%`)**; `Shift-Only` **`3.75×` `Concat`** (`90.2%` ret.) | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) |
-| **E2E Head-Gap Root-Cause Proof** | Same `yolo26n-v5` ckpt (`512px`): `o2m` aux **`0.4735`** vs `o2o` NMS-free **`0.4102`** (`+0.0633`) | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) |
-| **Trained ONNXRuntime CPU Speedup** | `opset=17`, `320×320`: `V4` **`5.78×`** (`35.46 ms`), `V5` **`3.69×`** (`94.85 ms`, `8.1e-8` sorted diff) | [tools/export_onnx.py](tools/export_onnx.py) |
+| **Eval-Time Corruption Detection** | **`0.9933 ± 0.0050` AUROC** (`yolo26n-v5`, 3-seed `512px`, `Tesla T4`) vs `0.5000` (`Concat`) | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) |
+| **3-Seed `M3FD_RGBT` `512px` Stability** | `yolo11n-v5` `Drop-RGB`: **`0.4249 ± 0.0380`** (`+4.54 pp`, **`4.4×` lower std** than `Concat`); `Glare-Only (n=2)`: **`0.4526 ± 0.0117`** (`+2.39 pp`) | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) |
+| **Cosine `L_align` (`NIICU_RGBT`, `512px`)** | `w=5.0 cosine`: `Clean` **`0.8883`** (`+59.2 pp` vs constant), `Glare` **`0.8015`**, `Drop-RGB` **`0.7760`** (**`2.05×` `Concat`**) | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) |
+| **E2E Head-Gap Narrowing (`yolo26n-v5`)** | `M3FD 512px`: `20ep +0.0872` -> `30ep +0.0633` -> **`60ep +0.0258`** (`o2o = 0.4709`, `R = 0.6605`) | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) |
+| **Upstream Coarse Registration** | `CoarseRGBTRegistrar`: **`22.59 -> 1.16 px`** (`-94.9%`, `100% <=8px`), homography **`14.42 -> 2.03 px`** (`-86.0%`) | [rgbt_core/registration.py](rgbt_core/registration.py) |
+| **`512px` ONNX Quantization (`ORT 1.32`)** | `FP16-w`: **`8.40 MB` (`1.95×`)**, **`131.7 ms` (`1.42×` faster CPU)**, `mAP@50` **`0.4278`** (`+0.0001`); `INT8 QDQ`: **`4.85 MB` (`3.38×`)** | [tools/export_onnx.py](tools/export_onnx.py) |
 | **Tracking Under Glare/Smoke** | Crossing (20 seqs): `V2` best **`MOTA 0.6923`**, **`IDSW 341`**; Anti-UAV (5 real seqs): `V3` best **`MOTA 0.5588`** | [rgbt_core/tracker.py](rgbt_core/tracker.py) |
 
 ## Table of Contents
@@ -101,6 +102,10 @@ Complete tables (including hardware profiling, scratch vs. pretrained progressio
 | `NIICU_RGBT` (`140/40`, `512`, `20ep`) | `yolo11n-concat` | **`0.9492`** | **`0.4701`** | **`0.9286`** | `0.0522` | `0.8839` (`50:95=0.350`) | `0.5000` |
 | `NIICU_RGBT` (`140/40`, `512`, `20ep`) | **`yolo11n-v5`** | `0.9187` | `0.4371` | **`0.9286`** | `0.0272` | **`0.9047`** (`50:95=0.429`, **`+22.5%`**) | **`0.9826`** |
 
+### Cycle-5 3-Seed `512px` Reliability, Cosine `L_align`, Coarse Registration & Quantization
+
+![Cycle-5 Cosine L_align, 3-Seed 512px Reliability, Coarse Registration, and ONNX Quantization](assets/figures/cycle5_multiseed_quant_and_reg.png)
+
 ### Cycle-4 `512px` T4 Scaling & Decoupled `L_align` Shift Recovery
 
 ![Cycle-4 High-Resolution Tesla T4 Benchmarks and L_align Shift Recovery](assets/figures/cycle4_lalign_and_512px_t4.png)
@@ -118,8 +123,9 @@ rgbt-reliability/
 ├── .github/workflows/ci.yml              # GitHub Actions CI (AST check + pytest)
 ├── assets/figures/                       # 7 verified publication PNG figures
 ├── benchmarks/
-│   ├── benchmark_tracker.py              # 20-seq crossing tracker benchmark
-│   └── benchmark_anti_uav.py             # Real paired Anti-UAV-RGBT video benchmark
+│   ├── benchmark_anti_uav.py             # Real paired Anti-UAV-RGBT video benchmark
+│   ├── benchmark_registration.py         # CoarseRGBTRegistrar 4-scenario real benchmark
+│   └── benchmark_tracker.py              # 20-seq crossing tracker benchmark
 ├── configs/
 │   ├── data_kust4k.yaml
 │   ├── data_m3fd.yaml
@@ -133,6 +139,7 @@ rgbt-reliability/
 ├── rgbt_core/
 │   ├── gate_supervision.py               # GatedDetectionLoss (V3/V4/V5)
 │   ├── mcf_utils.py                      # Legacy MCFTrainer & bbox_decode patch
+│   ├── registration.py                   # CoarseRGBTRegistrar (Scharr-ECC + safety gates)
 │   └── tracker.py                        # UncertaintyAwareRGBTTracker (V1/V2/V3)
 ├── tests/
 │   ├── test_gated_fusion.py              # V3 fusion & loss tests
@@ -158,29 +165,33 @@ pip install -r requirements.txt
 # 2. Run the full unit & integration test suite
 pytest -p no:cacheprovider tests/ -v
 
-# 3. Train & evaluate YOLO26-RGBT-V5 with pretrained transfer and L_align
+# 3. Train & evaluate YOLO26-RGBT-V5 with pretrained transfer and cosine L_align
 python -u tools/train.py --variant yolo26n-v5 \
   --train-images data/m3fd_sub/train/images --train-labels data/m3fd_sub/train/labels \
   --val-images data/m3fd_sub/val/images --val-labels data/m3fd_sub/val/labels \
-  --nc 6 --imgsz 512 --epochs 30 --batch 8 --seed 42 \
+  --nc 6 --imgsz 512 --epochs 60 --batch 8 --seed 42 \
   --pretrained weights/yolo11n.pt --dropout-warmup --target-dropout 0.15 \
-  --shift-range 8 --align-loss-weight 1.0 --out-dir runs/m3fd_yolo26n_v5
+  --shift-range 8 --align-loss-weight 5.0 --align-schedule cosine \
+  --out-dir runs/m3fd_yolo26n_v5
 
-# 4. Export to ONNX (single-file opset=17) & verify numerical parity
-python -u tools/export_onnx.py --scale n --fusion v5 --ch 4 --nc 6 --imgsz 320 \
-  --weights runs/m3fd_yolo26n_v5/best.pt --output yolo26n_rgbt_v5.onnx
+# 4. Export to ONNX (opset=17) + FP16-weight & INT8 QDQ quantization + real val mAP
+python -u tools/export_onnx.py --scale n --fusion v5 --ch 4 --nc 6 --imgsz 512 \
+  --weights runs/m3fd_yolo26n_v5/best.pt --quantize all \
+  --val-images data/m3fd_sub/val/images --val-labels data/m3fd_sub/val/labels \
+  --output yolo26n_rgbt_v5_512.onnx
 
-# 5. Reproduce tracking benchmarks & gate visualizations
+# 5. Reproduce coarse registration, tracking benchmarks & gate visualizations
+python benchmarks/benchmark_registration.py --img-dir data/m3fd_sub/val/images --motion homography
 python benchmarks/benchmark_tracker.py --n-seq 20 --n-frames 120
 python tools/visualize_gates.py --brightness 0.15 --output gate_viz.png
 ```
 
 ## Candid Limitations & Next Steps
 
-- **Subset & single-seed cloud runs:** Current `512px` `Tesla T4` numbers cover deterministic subsets (`M3FD_RGBT` `400/120`, `NIICU_RGBT` `140/40`, `seed=42`). Full-dataset 3-seed training (`100+` epochs) is required to narrow the remaining `yolo26n-v5` `o2m -> o2o` head gap (`+0.0633` at 30ep) and publish mean ± std intervals.
-- **Constant `L_align` tradeoff:** A fixed `align_loss_weight = 5.0` dramatically rescues `Shift-Only` (`3.75×` `Concat`) and `Corrupt+Shift` (`3.26×` `Concat`) on `NIICU_RGBT` (15ep), but over-regularizes `Clean` (`0.2967`) and `Drop-RGB` (`0.1059`). Cosine-decayed `L_align` schedules and full `512px` multi-seed ablations are planned next.
-- **ONNX exporter version:** Verified single-file exact-parity export uses `opset=17` (`dynamo=False` fallback added in `tools/export_onnx.py` for PyTorch 2.6+). `FP16`/`INT8` TensorRT quantization benchmarks remain planned work.
-- **Large cross-sensor mismatches:** `L_align` compensates bounded feature-level translations (`±max_shift_px`); large FoV/homography mismatches still require upstream geometric calibration.
+- **Full-dataset 100+ epoch training:** Cycle 5 verified **3-seed (`42, 43, 44`) `512px` `mean ± std`** intervals on deterministic subsets (`M3FD_RGBT 400/120`, `NIICU_RGBT 140/40`) and showed the `yolo26n-v5` `o2m -> o2o` gap narrows steadily (`+0.0872` at `20ep` -> `+0.0633` at `30ep` -> **`+0.0258` at `60ep`**). Training on the full `4,200`-image split for `100+` epochs remains next work.
+- **Cosine `L_align` weight sensitivity:** On `NIICU_RGBT` (`512px`), `cosine w=5.0` (`seed=42`) recovers `Clean 0.8883`, `Glare-Only 0.8015`, and `Drop-RGB 0.7760` (`2.05×` `Concat`), whereas weaker `w=2.0 cosine` exhibits high `Drop-RGB`/`Shift-Only` variance across 3 seeds (`0.2293 ± 0.3972`). Multi-seed `w=5.0 cosine` validation on both datasets is planned.
+- **Coarse registration noise gate threshold:** `CoarseRGBTRegistrar` cuts large translation/FoV/homography corner RMSE by `70.3%–94.9%`, with `90.0%` (`affine`) / `97.5%` (`homography`) identity fallback on corrupted IR in `M3FD_RGBT`, vs `75.0%` on sparser aerial `NIICU_RGBT` frames. Tightening `min_ncc_gain` / adding a `min_ncc_after` floor is an easy next hardening step.
+- **Hardware-in-the-loop TensorRT SDK:** Single-file `opset=17` (`dynamo=False`) ONNX export plus `FP16-weight` (`1.95×` smaller, `1.42×` faster CPU, zero mAP drop) and static `INT8 QDQ` (`3.38×` smaller) are now verified on `PyTorch 2.5.1` (`320px`) and `PyTorch 2.14.1+cu130` (`512px`). Native `trtexec` / Jetson Orin TensorRT engine profiling remains planned hardware work.
 
 ## Citation & License
 
