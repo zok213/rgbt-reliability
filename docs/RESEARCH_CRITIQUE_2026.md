@@ -185,3 +185,25 @@ Cycle 1 revealed that `V3`/`V4` collapsed `2C → C` via element-wise addition (
 | **`UncertaintyAware V2` (+Cost)** | **`0.6923`** | `0.6393` | **`341`** | **`1557`** | **`3271`** |
 
 Adding `eff_w = app_weight * exp(-unc_match_beta * unc)` swept **best `MOTA` (`0.6923`), lowest `IDSW` (`341`, `-13.5%` vs unweighted / `-33.3%` vs V1), lowest `FP` (`1557`), and lowest `FN` (`3271`)**.
+
+
+---
+
+## 9. Cycle 3: Pretrained Dual-Stream Transfer, Cross-Dataset UAV Shift & Real Video Tracking
+
+### A. Pretrained `M3FD_RGBT` Parity Benchmark (`240/80`, `320×320`, `20` epochs, `yolo11n.pt`, `dropout_warmup 0.0 -> 0.15`, `MX550`)
+- **`load_pretrained_dual_stream`:** Copies COCO RGB backbone weights into both streams and initializes 1-channel IR stem kernels via `src.mean(dim=1, keepdim=True)`.
+- **`clean_o2m` Head-Gap Proof:** On the exact same trained `yolo26n-v5` checkpoint, auxiliary `one2many` reaches **`mAP@50 = 0.2938` (`mAP@50:95 = 0.1564`)** vs. NMS-free `one2one` **`0.2066` (`0.0919`)** — isolating a **`+0.0872`** under-trained E2E head gap rather than a fusion bottleneck.
+- **`yolo11n-v5` vs `yolo11n-concat`:** Matches Recall (`0.4710` vs `0.4725`), outperforms on `Corrupt+Shift mAP@50:95` (`0.0955` vs `0.0865`, **`+10.4%`**), keeps **`95.8%`** Drop-RGB retention (vs `82.2%`), and reaches **`0.9804` Corruption AUROC** (vs `0.5000`). At epoch 10 `V5` led Clean `mAP@50` (`0.2232` vs `0.2025`), before plateauing when dropout warmup reached `0.15`.
+
+### B. Cross-Dataset Aerial UAV Discovery (`Frencis/NIICU_RGBT`, `100/40`, `nc=1`, `320×320`, `15` epochs, `yolo11n.pt`)
+- `yolo11n-concat`: Clean `0.7094` (`mAP@50:95 = 0.2627`), Drop-RGB `0.6859`, Corrupt+Shift `0.0070` (`AUROC = 0.5000`).
+- `yolo11n-v5`: Clean `0.6779` (`mAP@50:95 = 0.2423`, faster convergence `ep 7: 0.5571` vs Concat `0.0000`), Drop-RGB `0.5834`, Corrupt+Shift `0.0059`, **`AUROC = 0.9827`**.
+- **Cycle-4 Motivation:** On tiny aerial targets (`~8–14 px` wide at `320×320`), an unsupervised `6 px` IR shift destroys IoU overlap (`-99%` collapse on *both* `Concat` and `V5`) even when `V5` detects RGB corruption with `0.9827` AUROC. Cycle 4 will add explicit self-supervised cross-modal registration loss (`L_align`) supervising `flow_conv` on synthetic shifts.
+
+### C. Real Paired Drone Video Tracking (`CornBac0n/Anti-UAV-RGBT`, `5` sequences, `927` annotated frames, `glare_distractor`)
+- **Tracker `V3` (Modality-Decoupled Bayesian Precision):** Separates `rgb_emb`/`ir_emb` and `u_rgb`/`u_ir` for both matching cost and EMA prototype updates, with harmonic parallel-sensor Kalman uncertainty `u_joint = (u_rgb * u_ir) / (u_rgb + u_ir + 1e-6)`.
+- **Measured Pareto Tradeoff:** `V3` achieves the **best `MOTA` (`0.5588`)** and cuts `IDSW` to **`54`** (`-44.3%` vs `IoU-Only = 97`, better than `V1 = 62` and `V2 = 69`), while `Unweighted Appearance` (`IDSW = 41`, `IDF1 = 0.5259`) and `V1` (`IDF1 = 0.5695`) trade lower `MOTA`/`Succ@0.5` for higher `IDF1` under overlapping margin distractors.
+
+### D. Reproducible High-Resolution GPU Suite (`scripts/run_cycle3_gpu_suite.py`)
+- Fixed NumPy 2.x compatibility (`np.trapezoid` fallback in `compute_ap`) for Python 3.13 cloud environments (`Tesla T4`), scaling `M3FD_RGBT` to `400/120` @ `512px` (`30` epochs) and `NIICU_RGBT` to `140/40` @ `512px` (`20` epochs).

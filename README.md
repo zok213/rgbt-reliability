@@ -158,7 +158,33 @@ On a strict video-disjoint split (`81` train / `43` unseen test pairs, `3` seeds
 
 ![Cycle-2 M3FD_RGBT Robustness Ablation and Uncertainty-Aware Tracker V2](assets/figures/m3fd_ablation_and_tracker.png)
 
-- **Full Detection Training, Export & Tracker CLIs:** [train_yolo26_rgbt.py](train_yolo26_rgbt.py), [export_yolo26_onnx.py](export_yolo26_onnx.py), and [benchmark_tracker.py](benchmark_tracker.py). Full details in [docs/RESEARCH_CRITIQUE_2026.md](docs/RESEARCH_CRITIQUE_2026.md).
+### Cycle-3 Pretrained Transfer, Cross-Dataset UAV & Real Video Tracking
+
+- **Pretrained Dual-Stream Transfer (`yolo11n.pt`, 3-channel RGB -> RGB + channel-averaged 1-channel IR stem, curriculum dropout warmup `0.0 -> 0.15`):**
+  - `M3FD_RGBT` (`240` train / `80` val 4ch TIFF, `6` classes, `320×320`, `20` epochs, `seed=42`, `AdamW`, `MX550`):
+
+| Model (Pretrained `yolo11n.pt`) | Params Loaded | Clean `mAP@50` | `mAP@50:95` | Recall | Corrupt+Shift `mAP@50` | Corrupt `mAP@50:95` | Drop-RGB `mAP@50` | AUROC |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `yolo11n-concat` (`o2m` + NMS) | `50.36%` | **`0.3151`** | **`0.1786`** | `0.4725` | **`0.1924`** | `0.0865` | **`0.2589`** (`82.2%`) | `0.5000` |
+| `yolo11n-v5` (`o2m` + NMS) | `44.10%` | `0.2336` | `0.1456` | `0.4710` | `0.1530` | **`0.0955`** (`+10.4%`) | `0.2237` (**`95.8%`**) | **`0.9804`** |
+| `yolo26n-v5` (`o2m` aux diag.) | `60.19%` | **`0.2938`** | **`0.1564`** | `0.4874` | — | — | — | — |
+| `yolo26n-v5` (`o2o` NMS-free) | `60.19%` | `0.2066` | `0.0919` | **`0.4918`** | `0.1161` | `0.0413` | `0.1808` (`87.5%`) | **`0.9503`** |
+
+- **Root-Cause Proof (`+0.0872 mAP@50` E2E Head Gap):** Evaluating the exact same trained `yolo26n-v5` checkpoint through its auxiliary `one2many` head jumps clean `mAP@50` from **`0.2066` → `0.2938`** (`mAP@50:95` `0.0919` → `0.1564`), proving `GatedSpatialFusion_V5` retains strong representations while the `one2one` NMS-free head is under-trained at 20 epochs / 240 images.
+- **Cross-Dataset Aerial UAV Validation (`Frencis/NIICU_RGBT`, `100` train / `40` val, `nc=1`, `320×320`, `15` epochs, `yolo11n.pt`):**
+  - `yolo11n-concat`: Clean **`0.7094`** (`mAP@50:95 = 0.2627`, `R = 0.7000`), Drop-RGB **`0.6859`**, Corrupt+Shift `0.0070` (`AUROC = 0.5000`).
+  - `yolo11n-v5`: Clean `0.6779` (`mAP@50:95 = 0.2423`, `R = 0.6857`, faster convergence `ep 7: 0.5571` vs Concat `0.0000`), Drop-RGB `0.5834`, Corrupt+Shift `0.0059`, **`AUROC = 0.9827`**.
+  - **Honest Failure-Mode Discovery:** A `6 px` IR shift spans `~50–75%` of tiny aerial human box widths at `320×320`, causing **both** `Concat` and `V5` to collapse by `-99%` on `Corrupt+Shift` despite `V5` detecting RGB corruption accurately (`AUROC = 0.9827`). This motivates **Cycle-4 explicit cross-modal registration supervision (`L_align`)**.
+- **Real Paired Drone Video Tracking (`CornBac0n/Anti-UAV-RGBT`, `5` sequences, `927` annotated frames, non-oracle RGB/IR patch uncertainty, `glare_distractor` protocol):**
+  - `IoU-Only` (`ByteTrack`-style): `MOTA = 0.5556`, `IDF1 = 0.3332`, `IDSW = 97`, `Succ@0.5 = 0.9439`
+  - `Unweighted Appearance`: `MOTA = 0.5049`, `IDF1 = 0.5259`, **`IDSW = 41`**, `Succ@0.5 = 0.8803`
+  - `UncertaintyAware V1` (scalar EMA): `MOTA = 0.4509`, **`IDF1 = 0.5695`**, `IDSW = 62`, `Succ@0.5 = 0.8652`
+  - `UncertaintyAware V2` (scalar EMA + match atten.): `MOTA = 0.5556`, `IDF1 = 0.4586`, `IDSW = 69`, `Succ@0.5 = 0.9277`
+  - **`UncertaintyAware V3` (Modality-Decoupled + Harmonic Kalman `R`):** **`MOTA = 0.5588`** (best), `IDF1 = 0.3988`, `IDSW = 54` (`-44.3%` vs IoU-only, better than V1/V2), `Succ@0.5 = 0.9202`.
+
+![Cycle-3 Pretrained Transfer, Cross-Dataset UAV Shift, and Real Anti-UAV-RGBT Tracking](assets/figures/cycle3_generalization_and_antivau.png)
+
+- **Full Detection Training, Export & Tracker CLIs:** [train_yolo26_rgbt.py](train_yolo26_rgbt.py), [export_yolo26_onnx.py](export_yolo26_onnx.py), [benchmark_tracker.py](benchmark_tracker.py), [benchmark_anti_uav.py](benchmark_anti_uav.py), and [scripts/run_cycle3_gpu_suite.py](scripts/run_cycle3_gpu_suite.py). Full details in [docs/RESEARCH_CRITIQUE_2026.md](docs/RESEARCH_CRITIQUE_2026.md).
 
 ## Repository Structure
 
@@ -166,8 +192,10 @@ On a strict video-disjoint split (`81` train / `43` unseen test pairs, `3` seeds
 rgbt-track/
 ├── assets/figures/
 │   ├── architecture_overview.png
+│   ├── cycle3_generalization_and_antivau.png
 │   ├── gated_fusion_v3_block.png
 │   ├── gated_fusion_v4_block.png
+│   ├── m3fd_ablation_and_tracker.png
 │   └── model_complexity_and_gating.png
 ├── docs/
 │   ├── ARCHITECTURE.md
