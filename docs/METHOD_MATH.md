@@ -178,7 +178,7 @@ Because `GatedSpatialFusion_V5` compensates bounded feature-level translations (
 An optional Hann-windowed `cv2.phaseCorrelate` translation seed initializes multi-scale `cv2.findTransformECC` ($\mathrm{scales} \in \{0.25, 0.5, 1.0\}$) with motion model $\mathbf{W} \in \{\text{translation}, \text{euclidean}, \text{affine}, \text{homography}\}$. Under OpenCV's inverse-map convention ($\mathbf{W}$ maps template RGB $\to$ input IR), resampling IR into RGB coordinates uses `cv2.WARP_INVERSE_MAP`. Estimated warps are accepted **only** when:
 1. Edge energy satisfies $\sigma(\mathbf{E}_{\mathrm{rgb}}) \ge \tau_e$ and $\sigma(\mathbf{E}_{\mathrm{ir}}) \ge \tau_e$ (`min_edge_std = 1e-3`).
 2. Geometric plausibility holds: $|\det(\mathbf{W}_{2\times 2})| \in [0.45, 2.2]$ and max corner displacement $\le 0.35\,\max(H, W)$.
-3. Masked zero-mean edge NCC strictly improves: $\mathrm{NCC}(\mathbf{E}_{\mathrm{rgb}}, \mathcal{W}^{-1}(\mathbf{E}_{\mathrm{ir}})) \ge \mathrm{NCC}_{\mathrm{before}} + \delta_{\mathrm{ncc}}$ (`min_ncc_gain = 0.01`); otherwise the module falls back cleanly to the identity matrix.
+3. Masked zero-mean edge NCC strictly improves **and** clears the noise floor: $\mathrm{NCC}(\mathbf{E}_{\mathrm{rgb}}, \mathcal{W}^{-1}(\mathbf{E}_{\mathrm{ir}})) \ge \max(\mathrm{NCC}_{\mathrm{before}} + \delta_{\mathrm{ncc}},\; \tau_{\mathrm{ncc}})$ (`min_ncc_gain = 0.01`, `min_ncc_after = 0.08`); otherwise the module falls back cleanly to the identity matrix.
 
 ---
 

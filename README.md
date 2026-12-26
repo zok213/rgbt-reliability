@@ -4,7 +4,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-1b4f9c.svg)](https://www.python.org/)
 [![PyTorch 2.0+](https://img.shields.io/badge/PyTorch-2.0%2B-ee4c2c.svg)](https://pytorch.org/)
 [![Backbone YOLO26-RGBT](https://img.shields.io/badge/Backbone-YOLO11%20%7C%20YOLO26--RGBT-1a2744.svg)](https://github.com/ultralytics/ultralytics)
-[![Unit Tests](https://img.shields.io/badge/Tests-20%2F20%20Passing-0f766e.svg)](tests/)
+[![Unit Tests](https://img.shields.io/badge/Tests-22%2F22%20Passing-0f766e.svg)](tests/)
 [![License AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
 
 ## Abstract
@@ -190,7 +190,7 @@ python tools/visualize_gates.py --brightness 0.15 --output gate_viz.png
 
 - **Full-dataset 100+ epoch training:** Cycle 5 verified **3-seed (`42, 43, 44`) `512px` `mean ± std`** intervals on deterministic subsets (`M3FD_RGBT 400/120`, `NIICU_RGBT 140/40`) and showed the `yolo26n-v5` `o2m -> o2o` gap narrows steadily (`+0.0872` at `20ep` -> `+0.0633` at `30ep` -> **`+0.0258` at `60ep`**). Training on the full `4,200`-image split for `100+` epochs remains next work.
 - **Cosine `L_align` weight sensitivity:** On `NIICU_RGBT` (`512px`), `cosine w=5.0` (`seed=42`) recovers `Clean 0.8883`, `Glare-Only 0.8015`, and `Drop-RGB 0.7760` (`2.05×` `Concat`), whereas weaker `w=2.0 cosine` exhibits high `Drop-RGB`/`Shift-Only` variance across 3 seeds (`0.2293 ± 0.3972`). Multi-seed `w=5.0 cosine` validation on both datasets is planned.
-- **Coarse registration noise gate threshold:** `CoarseRGBTRegistrar` cuts large translation/FoV/homography corner RMSE by `70.3%–94.9%`, with `90.0%` (`affine`) / `97.5%` (`homography`) identity fallback on corrupted IR in `M3FD_RGBT`, vs `75.0%` on sparser aerial `NIICU_RGBT` frames. Tightening `min_ncc_gain` / adding a `min_ncc_after` floor is an easy next hardening step.
+- **Coarse registration noise gate (hardened in `323cd7f`):** `CoarseRGBTRegistrar` (`min_ncc_after = 0.08`) cuts large translation/FoV/homography corner RMSE by `70.3%–94.9%` with **`100.0%` identity fallback** on corrupted/noise IR across all three benchmarks (`M3FD affine`, `M3FD homography`, `NIICU affine`).
 - **Hardware-in-the-loop TensorRT SDK:** Single-file `opset=17` (`dynamo=False`) ONNX export plus `FP16-weight` (`1.95×` smaller, `1.42×` faster CPU, zero mAP drop) and static `INT8 QDQ` (`3.38×` smaller) are now verified on `PyTorch 2.5.1` (`320px`) and `PyTorch 2.14.1+cu130` (`512px`). Native `trtexec` / Jetson Orin TensorRT engine profiling remains planned hardware work.
 
 ## Citation & License

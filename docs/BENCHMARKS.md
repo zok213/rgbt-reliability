@@ -153,14 +153,14 @@ All Cycle-5 runs use commit `739b778` (with `M3FD` `seed=42` from identical hype
 
 | Dataset & Motion Model | Scenario | Accept (%) | Corner RMSE Before -> After (`px`) | Median After (`px`) | Reduction | Within `±8 px` | NCC Before -> After | Latency (ms) |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `M3FD_RGBT` (`affine`) | `large_translation` | `100.0%` | `22.59 ->` **`1.16`** | `0.95` | **`-94.9%`** | `0.0% ->` **`100.0%`** | `0.2071 -> 0.7395` | `37.71` |
-| `M3FD_RGBT` (`affine`) | `fov_scale_rot_shift` | `97.5%` | `26.67 ->` **`2.14`** | `0.99` | **`-92.0%`** | `0.0% ->` **`95.0%`** | `0.2364 -> 0.7349` | `43.81` |
-| `M3FD_RGBT` (`affine`) | `corrupted_ir_safety` | `10.0%` | — (`90.0%` fallback) | — | — | — | `0.0005 -> 0.0030` | `22.98` |
-| `M3FD_RGBT` (`homography`) | `projective_homography` | `100.0%` | `14.42 ->` **`2.03`** | `1.67` | **`-86.0%`** | `5.0% ->` **`97.5%`** | `0.3382 -> 0.7406` | `78.21` |
-| `M3FD_RGBT` (`homography`) | `corrupted_ir_safety` | `2.5%` | — (`97.5%` fallback) | — | — | — | `0.0005 -> 0.0010` | `64.03` |
-| `NIICU_RGBT` (`affine`) | `large_translation` | `100.0%` | `22.59 ->` **`2.89`** | `1.15` | **`-87.2%`** | `0.0% ->` **`95.0%`** | `0.1492 -> 0.4296` | `42.45` |
-| `NIICU_RGBT` (`affine`) | `fov_scale_rot_shift` | `100.0%` | `26.67 -> 7.91` | `1.31` | **`-70.3%`** | `0.0% -> 82.5%` | `0.1554 -> 0.4090` | `46.08` |
-| `NIICU_RGBT` (`affine`) | `corrupted_ir_safety` | `25.0%` | — (`75.0%` fallback) | — | — | — | `-0.0005 -> 0.0089` | `25.38` |
+| `M3FD_RGBT` (`affine`) | `large_translation` | `100.0%` | `22.59 ->` **`1.16`** | `0.95` | **`-94.9%`** | `0.0% ->` **`100.0%`** | `0.2071 -> 0.7395` | `50.96` |
+| `M3FD_RGBT` (`affine`) | `fov_scale_rot_shift` | `97.5%` | `26.67 ->` **`2.14`** | `0.99` | **`-92.0%`** | `0.0% ->` **`95.0%`** | `0.2364 -> 0.7349` | `53.69` |
+| `M3FD_RGBT` (`affine`) | `corrupted_ir_safety` | `0.0%` | — (**`100.0%` fallback**) | — | — | — | `0.0005 -> 0.0030` | `65.47` |
+| `M3FD_RGBT` (`homography`) | `projective_homography` | `100.0%` | `14.42 ->` **`2.03`** | `1.67` | **`-86.0%`** | `5.0% ->` **`97.5%`** | `0.3382 -> 0.7406` | `129.53` |
+| `M3FD_RGBT` (`homography`) | `corrupted_ir_safety` | `0.0%` | — (**`100.0%` fallback**) | — | — | — | `0.0005 -> 0.0010` | `114.92` |
+| `NIICU_RGBT` (`affine`) | `large_translation` | `100.0%` | `22.59 ->` **`2.89`** | `1.15` | **`-87.2%`** | `0.0% ->` **`95.0%`** | `0.1492 -> 0.4296` | `47.46` |
+| `NIICU_RGBT` (`affine`) | `fov_scale_rot_shift` | `100.0%` | `26.67 -> 7.91` | `1.31` | **`-70.3%`** | `0.0% -> 82.5%` | `0.1554 -> 0.4090` | `89.47` |
+| `NIICU_RGBT` (`affine`) | `corrupted_ir_safety` | `0.0%` | — (**`100.0%` fallback**) | — | — | — | `-0.0005 -> 0.0089` | `47.28` |
 
 ### E. `ONNXRuntime` `FP32` vs `FP16-weight` vs Static `INT8 QDQ` (`80` real `M3FD_RGBT` val images, `opset=17`, `dynamo=False`)
 
