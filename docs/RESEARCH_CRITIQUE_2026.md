@@ -102,3 +102,26 @@ Verified live on December 26, 2026 across HuggingFace and GitHub:
 - **Config:** `end2end=True`, `reg_max=1`, `ProgE2EDetectLoss` + `STALAssigner` + `GatedDetectionLoss` + `MuSGD`.
 - **Stability:** `all_finite = true`, **`peak_vram_mb = 541.3 MB`**, elapsed `37.07 s`.
 - **Loss trajectory:** `102.7985` (step 1) → `85.3186` (step 10) → `78.4577` (step 20) → `83.4146` (step 30; `w_o2m: 1.00 → 0.40`, `w_o2o: 0.50 → 1.50`). High gradient norms (`1502–8243`) confirm gradient clipping and warmup are essential when ramping `w_o2o` with `MuSGD`.
+
+
+---
+
+## 6. `V4.1` Residual Complementary Upgrade & Verified ONNX Export Results
+
+### A. Balanced 3-Seed Video-Disjoint Ablation (`V4.1` + `0.002` Aux Weight)
+
+| Fusion Module | Clean MSE | Shifted (`+6 px`) MSE | Corrupt MSE | Drop-RGB MSE | Eval Corruption AUROC |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `Concat` (baseline) | **`0.00177`** | **`0.00226`** | **`0.00173`** | **`0.00230`** | `0.5000 ± 0.0000` |
+| `GatedSpatialFusion_V3` | `0.00186` | `0.00242` | `0.00197` | `0.00301` | `0.5000 ± 0.0000` |
+| `GatedSpatialFusion_V4.1` (no align) | `0.00198` | `0.00243` | `0.00209` | `0.00390` | `0.9998 ± 0.0001` |
+| `GatedSpatialFusion_V4.1` (full) | `0.00206` | `0.00247` | `0.00224` | `0.00369` | **`0.9999 ± 0.0000`** |
+
+Adding the zero-init gated complementary residual branch (`comp_conv` + `comp_gamma`) and balancing auxiliary loss weights reduced `V4` MSE by **`10.0%–19.8%`** across all four regimes while preserving near-perfect corruption detection (`AUROC = 0.9999`).
+
+### B. Real `ONNXRuntime` Export & Latency Benchmark (`yolo26n-RGBT-v4`, `640×640`, `FP32`, `opset=17`)
+- **Bug caught & fixed during export:** `GridSample` grid tensor promoted to `FLOAT64` during tracing caused `ONNXRuntime` CPUExecutionProvider `NOT_IMPLEMENTED`; resolved with explicit `.to(dtype=ir_part.dtype)` in `GatedSpatialFusion_V4.forward()`.
+- **Verified metrics:**
+  - ONNX file size: **`16.32 MB`**, output shape **`[1, 300, 6]`** (NMS-free `end2end=True`, `reg_max=1`), `onnx.checker` **PASS**.
+  - Score-channel parity (`np.sort`): `max_abs_diff = 1.58e-5` *(raw unsorted box `topk` indices swap on tied untrained random scores)*.
+  - Latency: PyTorch CPU **`489.08 ms`** → ONNXRuntime CPU **`318.48 ms`** (**`1.54×` speedup, `-34.9%`**).

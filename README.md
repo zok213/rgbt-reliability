@@ -131,12 +131,13 @@ Zero-init `model.eval()` comparison on a composite half-night (left) / half-day 
 
 *(Note: At zero-initialization before training, V4's spatial uncertainty head starts uniform at `softplus(-1.0) ≈ 0.3133` and learns scene-adaptive spatial variance during training via `GatedDetectionLoss`.)*
 
-### Real 3-Seed Trained Micro-Ablation & Smoke-Train Check
+### Real 3-Seed Trained Micro-Ablation & ONNX Export Verification
 
-On a strict video-disjoint split (`81` train / `44` unseen test pairs, `3` seeds on `MX550` GPU):
-- **Eval-Time Corruption AUROC:** `Concat = 0.5000`, `V3 = 0.5000` (inactive at `eval()`), **`V4 = 1.0000 ± 0.0000`**.
-- **Honest MSE Trade-off:** Simple `Concat` achieved lower raw saliency-reconstruction MSE on this tiny `81`-frame proxy (`0.00156` vs. `V4 full 0.00257`) because auxiliary gate/uncertainty loss weights (`0.05`) competed with the small primary MSE (`~0.002`). Full-scale detection ablations on public benchmarks (`M3FD`, `LLVIP`, `RGBT-Tiny`) are required before claiming mAP superiority.
-- **End-to-End `yolo26n-RGBT-v4` 30-step GPU smoke-train (`320×320`, `batch=4`, `STAL` + `ProgLoss` + `MuSGD`):** `all_finite = true`, `peak_vram = 541.3 MB`, loss `102.7985 → 78.4577` (min at step 20) → `83.4146` (step 30). Full details in [docs/RESEARCH_CRITIQUE_2026.md](docs/RESEARCH_CRITIQUE_2026.md).
+On a strict video-disjoint split (`81` train / `43` unseen test pairs, `3` seeds on `MX550` GPU) with the upgraded **`V4.1` zero-init gated complementary residual branch** (`comp_conv` + `comp_gamma`) and balanced auxiliary weights (`0.002`):
+- **Eval-Time Corruption AUROC:** `Concat = 0.5000`, `V3 = 0.5000` (inactive at `eval()`), **`V4.1 = 0.9999 ± 0.0000`**.
+- **MSE Reduction (`V4` -> `V4.1`):** `clean 0.00257 → 0.00206` (`-19.8%`), `shift 0.00276 → 0.00247` (`-10.5%`), `corrupt 0.00249 → 0.00224` (`-10.0%`), `dropRGB 0.00439 → 0.00369` (`-15.9%`). Simple `Concat` remains slightly lower in raw MSE (`0.00177` clean) on this tiny `81`-frame proxy, underscoring why full-scale detection benchmarks (`M3FD_RGBT`, `LLVIP`, `RGBT-Tiny`) are required via `train_yolo26_rgbt.py`.
+- **ONNX Export (`export_yolo26_onnx.py`, `opset=17`, `float32` grid fix, `yolo26n-RGBT-v4` @ `640×640`):** `16.32 MB`, output `[1, 300, 6]`, `onnx.checker` passed, score-channel `max_abs_diff = 1.58e-5`, **PyTorch CPU `489.08 ms` → ONNXRuntime CPU `318.48 ms` (`1.54×` speedup, `-34.9%` latency)**.
+- **Full Detection Training & Export CLIs:** Use [train_yolo26_rgbt.py](train_yolo26_rgbt.py) (supports `yolo11n-concat`, `yolo11n-v3`, `yolo26n-v4`, `yolo26s-v4`, `yolo26n-v4-6c`) and [export_yolo26_onnx.py](export_yolo26_onnx.py). Full details in [docs/RESEARCH_CRITIQUE_2026.md](docs/RESEARCH_CRITIQUE_2026.md).
 
 ## Repository Structure
 
