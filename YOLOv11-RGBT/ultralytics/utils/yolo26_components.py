@@ -226,8 +226,9 @@ class MuSGD(torch.optim.Optimizer):
                 if p.ndim >= 2 and min(p.shape[0], p.numel() // p.shape[0]) >= 2 and muon_ratio > 0.0:
                     mat = update.reshape(p.shape[0], -1)
                     ortho = _newton_schulz_ortho(mat, steps=ns_steps)
-                    scale = (max(1.0, mat.shape[0] / float(mat.shape[1]))) ** 0.5
-                    ortho = (ortho * scale).reshape(p.shape)
+                    # Norm-preserving orthogonalization: matches standard SGD step scale
+                    ortho = ortho * (update.norm() / (ortho.norm() + 1e-8))
+                    ortho = ortho.reshape(p.shape)
                     blended = (1.0 - muon_ratio) * update + muon_ratio * ortho
                     p.add_(blended, alpha=-lr)
                 else:

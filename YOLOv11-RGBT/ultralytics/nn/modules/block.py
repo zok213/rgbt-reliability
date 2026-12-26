@@ -1903,6 +1903,14 @@ class GatedSpatialFusion_V4(nn.Module):
             if self.gate_conv[-1].conv.bias is not None:
                 nn.init.constant_(self.gate_conv[-1].conv.bias, 0.0)
 
+        # 5. Zero-init gated complementary cross-modal residual branch
+        # Ensures V4 is >= Concat expressivity when both modalities are clean & aligned,
+        # while shutting down cross-modal mixing when either degrades or misaligns.
+        self.comp_conv = Conv(c1, c_half, 1)
+        if hasattr(self.comp_conv, "conv"):
+            nn.init.zeros_(self.comp_conv.conv.weight)
+        self.comp_gamma = nn.Parameter(torch.tensor(0.1))
+
         self.conv = Conv(c_half, c2, 1) if c_half != c2 else nn.Identity()
 
         # Supervision / diagnostic buffers (always cleared in GatedDetectionLoss finally)
@@ -1970,7 +1978,7 @@ class GatedSpatialFusion_V4(nn.Module):
             dx = (self.max_shift_px / max(W, 1)) * 2.0 * torch.tanh(raw_flow[:, 0:1])
             dy = (self.max_shift_px / max(H, 1)) * 2.0 * torch.tanh(raw_flow[:, 1:2])
             flow_norm = torch.cat([dx, dy], dim=1)  # (B, 2, H, W)
-            grid = self._build_base_grid(B, H, W, ir_part.device, ir_part.dtype) + flow_norm.permute(0, 2, 3, 1)
+            grid = (self._build_base_grid(B, H, W, ir_part.device, ir_part.dtype) + flow_norm.permute(0, 2, 3, 1)).to(dtype=ir_part.dtype)
             ir_aligned = F.grid_sample(
                 ir_part,
                 grid,
@@ -2038,7 +2046,9 @@ class GatedSpatialFusion_V4(nn.Module):
             self.active_flow = None
             self.active_reliability = None
 
-        fused = rgb_part * w_rgb + ir_eff * w_ir
+        gate_rel = (rel_map if rel_map is not None else 1.0) * c_rgb * c_ir
+        comp_res = self.comp_conv(torch.cat([rgb_part, ir_eff], dim=1))
+        fused = rgb_part * w_rgb + ir_eff * w_ir + self.comp_gamma * gate_rel * comp_res
         return self.conv(fused)
 
 

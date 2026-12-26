@@ -74,11 +74,12 @@ def test_v4_gradient_flow_and_cleanup_deepcopy():
     loss, _ = wrapped(preds, {"img": torch.cat([rgb_img, torch.rand(2, 1, 64, 64)], dim=1)})
     loss.backward()
 
-    # Check gradients reach flow, reliability, uncertainty, illumination, and gate conv
+    # Check gradients reach flow, reliability, uncertainty, illumination, gate, and comp_conv
     assert fusion.flow_conv[-1].weight.grad is not None and fusion.flow_conv[-1].weight.grad.abs().sum() >= 0
     assert fusion.unc_rgb[-1].bias.grad is not None and fusion.unc_rgb[-1].bias.grad.abs().sum() > 0
     assert fusion.illum_spatial[0].weight.grad is not None and fusion.illum_spatial[0].weight.grad.abs().sum() > 0
     assert fusion.gate_conv[-1].conv.weight.grad is not None and fusion.gate_conv[-1].conv.weight.grad.abs().sum() > 0
+    assert fusion.comp_conv.conv.weight.grad is not None and fusion.comp_conv.conv.weight.grad.abs().sum() >= 0
 
     # Buffers must be cleared in finally so deepcopy succeeds
     assert fusion.active_gate_weights is None
