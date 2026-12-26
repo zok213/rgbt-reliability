@@ -259,3 +259,123 @@ def test_v5_reliability_gated_concat_and_tracker_v2():
     c_clean = t._build_cost([0], np.array([[10, 10, 50, 50]]), np.array([[0.0, 1.0]]), use_app=True, det_uncs=np.array([0.0]))[0, 0]
     c_unc = t._build_cost([0], np.array([[10, 10, 50, 50]]), np.array([[0.0, 1.0]]), use_app=True, det_uncs=np.array([1.5]))[0, 0]
     assert c_unc < c_clean, f"Expected corrupted embedding penalty to attenuate under high uncertainty: clean={c_clean}, unc={c_unc}"
+
+
+def test_tracker_v3_modality_decoupled_rgb_glare():
+    """Verify Tracker V3 freezes RGB prototype under RGB glare while updating IR
+    and preserving clean-IR discriminative matching & tight harmonic Kalman R."""
+    t = UncertaintyAwareRGBTTracker(
+        high_thresh=0.4,
+        low_thresh=0.1,
+        app_weight=0.35,
+        unc_r_scale=4.0,
+        base_ema_alpha=0.35,
+        unc_ema_beta=3.0,
+        unc_match_beta=2.5,
+    )
+    rgb_clean = np.array([[1.0, 0.0, 0.0]])
+    ir_clean = np.array([[0.0, 1.0, 0.0]])
+    out1 = t.update(
+        boxes=np.array([[10, 10, 50, 50]]),
+        scores=np.array([0.9]),
+        rgb_embeddings=rgb_clean,
+        ir_embeddings=ir_clean,
+        rgb_uncertainties=np.array([0.05]),
+        ir_uncertainties=np.array([0.05]),
+    )
+    tid = out1[0]["track_id"]
+
+    # RGB glare spike (u_rgb=2.0, corrupted RGB emb) while IR stays clean (u_ir=0.05)
+    rgb_corrupt = np.array([[0.0, 0.0, 1.0]])
+    ir_update = np.array([[0.0, 0.9, 0.43589]])
+    out2 = t.update(
+        boxes=np.array([[12, 12, 52, 52]]),
+        scores=np.array([0.85]),
+        rgb_embeddings=rgb_corrupt,
+        ir_embeddings=ir_update,
+        rgb_uncertainties=np.array([2.0]),
+        ir_uncertainties=np.array([0.05]),
+    )
+    assert len(out2) == 1 and out2[0]["track_id"] == tid
+    # RGB EMA must drop near zero; IR EMA must stay active
+    assert out2[0]["last_alpha_rgb"] < 0.01
+    assert out2[0]["last_alpha_ir"] > 0.25
+    # Harmonic joint uncertainty must stay near clean IR level (not 2.0!)
+    assert out2[0]["uncertainty"] < 0.10
+    # Stored RGB prototype remains clean; IR prototype stays normalized
+    assert t.tracks[0].rgb_embedding[0] > 0.99
+    assert abs(float(np.linalg.norm(t.tracks[0].ir_embedding)) - 1.0) < 1e-6
+
+    # Matching cost must still discriminate mismatched IR even under severe RGB glare
+    c_match = t._build_cost(
+        [0],
+        np.array([[12, 12, 52, 52]]),
+        embeddings=None,
+        use_app=True,
+        rgb_embeddings=rgb_corrupt,
+        ir_embeddings=np.array([[0.0, 1.0, 0.0]]),
+        rgb_uncs=np.array([2.0]),
+        ir_uncs=np.array([0.05]),
+    )[0, 0]
+    c_mismatch = t._build_cost(
+        [0],
+        np.array([[12, 12, 52, 52]]),
+        embeddings=None,
+        use_app=True,
+        rgb_embeddings=rgb_corrupt,
+        ir_embeddings=np.array([[1.0, 0.0, 0.0]]),
+        rgb_uncs=np.array([2.0]),
+        ir_uncs=np.array([0.05]),
+    )[0, 0]
+    assert c_match < c_mismatch, f"IR identity must still separate match vs mismatch under RGB glare: {c_match} vs {c_mismatch}"
+
+
+def test_pretrained_dual_stream_transfer_and_dropout_warmup(tmp_path):
+    import yaml
+    from train_yolo26_rgbt import load_pretrained_dual_stream, set_fusion_dropout
+    from ultralytics.nn.modules.block import GatedSpatialFusion_V5
+
+    d = yaml.safe_load((ROOT / "YOLOv11-RGBT/ultralytics/cfg/models/11-RGBT/yolo11-RGBT-v5.yaml").read_text(encoding="utf-8"))
+    d["scale"], d["ch"] = "n", 4
+    model = DetectionModel(d, ch=4, nc=6, verbose=False)
+
+    # Synthetic single-stream RGB backbone matching yolo11n stem (model.0.conv.weight: 16x3x3x3)
+    rgb_w = torch.randn(16, 3, 3, 3)
+    src_sd = {"model.0.conv.weight": rgb_w}
+    ckpt_path = tmp_path / "dummy_rgb.pt"
+    torch.save(src_sd, str(ckpt_path))
+
+    stats = load_pretrained_dual_stream(model, ckpt_path, variant="yolo11n-v5")
+    assert stats["loaded_tensors"] == 2
+    assert torch.allclose(model.state_dict()["model.2.conv.weight"], rgb_w, atol=1e-6)
+    assert torch.allclose(model.state_dict()["model.12.conv.weight"], rgb_w.mean(dim=1, keepdim=True), atol=1e-6)
+
+    set_fusion_dropout(model, 0.12)
+    for m in model.modules():
+        if isinstance(m, GatedSpatialFusion_V5):
+            assert abs(m.dropout_prob - 0.12) < 1e-8
+
+
+def test_benchmark_anti_uav_descriptor_and_uncertainty_helpers():
+    from benchmark_anti_uav import (
+        estimate_ir_uncertainty,
+        estimate_patch_uncertainty,
+        extract_rgbt_split_descriptors,
+    )
+
+    rgb = np.random.randint(20, 180, size=(120, 160, 3), dtype=np.uint8)
+    ir = np.random.randint(20, 180, size=(96, 128), dtype=np.uint8)
+    box = np.array([20.0, 20.0, 80.0, 80.0])
+
+    r_vec, i_vec = extract_rgbt_split_descriptors(rgb, ir, box)
+    assert r_vec.shape == (12,) and i_vec.shape == (12,)
+    assert abs(float(np.linalg.norm(r_vec)) - 1.0) < 1e-6
+    assert abs(float(np.linalg.norm(i_vec)) - 1.0) < 1e-6
+
+    u_clean = estimate_patch_uncertainty(rgb, box, ref_std=45.0)
+    rgb_glare = np.full_like(rgb, 248)
+    u_glare = estimate_patch_uncertainty(rgb_glare, box, ref_std=45.0)
+    assert u_glare > u_clean + 1.0
+
+    u_ir = estimate_ir_uncertainty(ir, box, rgb_wh=(160, 120), ref_ir_std=45.0)
+    assert 0.02 <= u_ir <= 2.0

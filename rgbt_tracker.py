@@ -104,10 +104,14 @@ class _Track:
     cls_id: int
     uncertainty: float = 0.0
     embedding: Optional[np.ndarray] = None
+    rgb_embedding: Optional[np.ndarray] = None
+    ir_embedding: Optional[np.ndarray] = None
     age: int = 1
     hits: int = 1
     time_since_update: int = 0
     last_alpha: float = 0.0
+    last_alpha_rgb: float = 0.0
+    last_alpha_ir: float = 0.0
     history: list[np.ndarray] = field(default_factory=list)
 
     @property
@@ -173,9 +177,23 @@ class UncertaintyAwareRGBTTracker:
         cls_id: int,
         unc: float,
         emb: Optional[np.ndarray],
+        rgb_emb: Optional[np.ndarray] = None,
+        ir_emb: Optional[np.ndarray] = None,
+        rgb_unc: Optional[float] = None,
+        ir_unc: Optional[float] = None,
     ) -> None:
         z = _xyxy_to_cxcywh(box_xyxy)
-        unc_clamped = max(0.0, float(unc))
+        decoupled = rgb_emb is not None and ir_emb is not None
+        if decoupled:
+            u_r = max(0.0, float(unc if rgb_unc is None else rgb_unc))
+            u_i = max(0.0, float(unc if ir_unc is None else ir_unc))
+            # Exact parallel-sensor harmonic precision: clean IR prevents sluggish
+            # Kalman drift during RGB-only glare/smoke bursts.
+            u_joint = (u_r * u_i) / (u_r + u_i + 1e-6)
+            unc_clamped = max(0.0, float(u_joint))
+        else:
+            u_r = u_i = 0.0
+            unc_clamped = max(0.0, float(unc))
         R = self._R_base * (1.0 + self.unc_r_scale * unc_clamped)
         y = z - self._H @ t.x
         S = self._H @ t.P @ self._H.T + R
@@ -204,6 +222,28 @@ class UncertaintyAwareRGBTTracker:
                 updated = (1.0 - alpha) * t.embedding + alpha * e_norm
                 t.embedding = updated / max(1e-9, float(np.linalg.norm(updated)))
 
+        if decoupled:
+            er = rgb_emb.astype(np.float64)
+            er = er / max(1e-9, float(np.linalg.norm(er)))
+            ei = ir_emb.astype(np.float64)
+            ei = ei / max(1e-9, float(np.linalg.norm(ei)))
+            a_r = self.base_ema_alpha * float(np.exp(-self.unc_ema_beta * u_r))
+            a_i = self.base_ema_alpha * float(np.exp(-self.unc_ema_beta * u_i))
+            t.last_alpha_rgb = a_r
+            t.last_alpha_ir = a_i
+            if t.rgb_embedding is None:
+                t.rgb_embedding = er
+                t.last_alpha_rgb = 1.0
+            else:
+                ur = (1.0 - a_r) * t.rgb_embedding + a_r * er
+                t.rgb_embedding = ur / max(1e-9, float(np.linalg.norm(ur)))
+            if t.ir_embedding is None:
+                t.ir_embedding = ei
+                t.last_alpha_ir = 1.0
+            else:
+                ui = (1.0 - a_i) * t.ir_embedding + a_i * ei
+                t.ir_embedding = ui / max(1e-9, float(np.linalg.norm(ui)))
+
     def _spawn_track(
         self,
         box_xyxy: np.ndarray,
@@ -211,6 +251,8 @@ class UncertaintyAwareRGBTTracker:
         cls_id: int,
         unc: float,
         emb: Optional[np.ndarray],
+        rgb_emb: Optional[np.ndarray] = None,
+        ir_emb: Optional[np.ndarray] = None,
     ) -> None:
         z = _xyxy_to_cxcywh(box_xyxy)
         x = np.zeros(8, dtype=np.float64)
@@ -220,6 +262,14 @@ class UncertaintyAwareRGBTTracker:
         if emb is not None:
             e_norm = emb.astype(np.float64)
             e_norm = e_norm / max(1e-9, float(np.linalg.norm(e_norm)))
+        r_norm = None
+        if rgb_emb is not None:
+            r_norm = rgb_emb.astype(np.float64)
+            r_norm = r_norm / max(1e-9, float(np.linalg.norm(r_norm)))
+        i_norm = None
+        if ir_emb is not None:
+            i_norm = ir_emb.astype(np.float64)
+            i_norm = i_norm / max(1e-9, float(np.linalg.norm(i_norm)))
         self.tracks.append(
             _Track(
                 track_id=self._next_id,
@@ -229,6 +279,8 @@ class UncertaintyAwareRGBTTracker:
                 cls_id=int(cls_id),
                 uncertainty=max(0.0, float(unc)),
                 embedding=e_norm,
+                rgb_embedding=r_norm,
+                ir_embedding=i_norm,
             )
         )
         self._next_id += 1
@@ -240,10 +292,36 @@ class UncertaintyAwareRGBTTracker:
         embeddings: Optional[np.ndarray],
         use_app: bool,
         det_uncs: Optional[np.ndarray] = None,
+        rgb_embeddings: Optional[np.ndarray] = None,
+        ir_embeddings: Optional[np.ndarray] = None,
+        rgb_uncs: Optional[np.ndarray] = None,
+        ir_uncs: Optional[np.ndarray] = None,
     ) -> np.ndarray:
         t_boxes = np.stack([self.tracks[i].box_xyxy for i in track_indices], axis=0)
         iou_cost = 1.0 - _iou_matrix(t_boxes, boxes)
-        if not use_app or embeddings is None:
+        if not use_app:
+            return iou_cost
+
+        # V3 Modality-Decoupled Bayesian Precision Matching
+        if rgb_embeddings is not None and ir_embeddings is not None:
+            has_split = all(
+                self.tracks[i].rgb_embedding is not None and self.tracks[i].ir_embedding is not None
+                for i in track_indices
+            )
+            if has_split:
+                t_rgb = np.stack([self.tracks[i].rgb_embedding for i in track_indices], axis=0)
+                t_ir = np.stack([self.tracks[i].ir_embedding for i in track_indices], axis=0)
+                d_rgb = _cosine_dist_matrix(t_rgb, rgb_embeddings)
+                d_ir = _cosine_dist_matrix(t_ir, ir_embeddings)
+                ur = np.zeros(len(boxes), dtype=np.float64) if rgb_uncs is None else np.maximum(0.0, rgb_uncs)
+                ui = np.zeros(len(boxes), dtype=np.float64) if ir_uncs is None else np.maximum(0.0, ir_uncs)
+                r_rgb = np.exp(-self.unc_match_beta * ur)[None, :]
+                r_ir = np.exp(-self.unc_match_beta * ui)[None, :]
+                d_app = (r_rgb * d_rgb + r_ir * d_ir) / (r_rgb + r_ir + 1e-9)
+                eff_w = self.app_weight * np.maximum(r_rgb, r_ir)
+                return (1.0 - eff_w) * iou_cost + eff_w * d_app
+
+        if embeddings is None:
             return iou_cost
 
         has_all_emb = all(self.tracks[i].embedding is not None for i in track_indices)
@@ -265,12 +343,17 @@ class UncertaintyAwareRGBTTracker:
         cls_ids: Optional[np.ndarray] = None,
         uncertainties: Optional[np.ndarray] = None,
         embeddings: Optional[np.ndarray] = None,
+        rgb_embeddings: Optional[np.ndarray] = None,
+        ir_embeddings: Optional[np.ndarray] = None,
+        rgb_uncertainties: Optional[np.ndarray] = None,
+        ir_uncertainties: Optional[np.ndarray] = None,
     ) -> list[dict]:
         """
         Update tracker with detections from the current frame.
 
-        Returns list of active track dicts:
-            {"track_id", "box_xyxy", "score", "cls_id", "uncertainty", "last_alpha"}
+        Supports legacy single-embedding/scalar-uncertainty mode (V1/V2) and
+        modality-decoupled RGB/IR mode (V3) when ``rgb_embeddings`` and
+        ``ir_embeddings`` are provided.
         """
         boxes = np.asarray(boxes, dtype=np.float64).reshape(-1, 4)
         scores = np.asarray(scores, dtype=np.float64).reshape(-1)
@@ -282,6 +365,11 @@ class UncertaintyAwareRGBTTracker:
             else np.asarray(uncertainties, dtype=np.float64)
         )
         embs = None if embeddings is None else np.asarray(embeddings, dtype=np.float64)
+        r_embs = None if rgb_embeddings is None else np.asarray(rgb_embeddings, dtype=np.float64)
+        i_embs = None if ir_embeddings is None else np.asarray(ir_embeddings, dtype=np.float64)
+        r_uncs = None if rgb_uncertainties is None else np.asarray(rgb_uncertainties, dtype=np.float64)
+        i_uncs = None if ir_uncertainties is None else np.asarray(ir_uncertainties, dtype=np.float64)
+        decoupled = r_embs is not None and i_embs is not None
 
         for t in self.tracks:
             self._predict_track(t)
@@ -302,12 +390,27 @@ class UncertaintyAwareRGBTTracker:
                 None if embs is None else embs[high_idx],
                 use_app=True,
                 det_uncs=uncertainties[high_idx],
+                rgb_embeddings=None if r_embs is None else r_embs[high_idx],
+                ir_embeddings=None if i_embs is None else i_embs[high_idx],
+                rgb_uncs=None if r_uncs is None else r_uncs[high_idx],
+                ir_uncs=None if i_uncs is None else i_uncs[high_idx],
             )
             matches_hi, unmatched_t_local, unmatched_d_local = _linear_assign(cost_hi, self.iou_cost_thresh)
             for ti_l, di_l in matches_hi:
                 t = self.tracks[all_track_idx[ti_l]]
                 di = int(high_idx[di_l])
-                self._update_track(t, boxes[di], scores[di], cls_ids[di], uncertainties[di], None if embs is None else embs[di])
+                self._update_track(
+                    t,
+                    boxes[di],
+                    scores[di],
+                    cls_ids[di],
+                    uncertainties[di],
+                    None if embs is None else embs[di],
+                    rgb_emb=None if r_embs is None else r_embs[di],
+                    ir_emb=None if i_embs is None else i_embs[di],
+                    rgb_unc=None if r_uncs is None else float(r_uncs[di]),
+                    ir_unc=None if i_uncs is None else float(i_uncs[di]),
+                )
             unmatched_tracks = [all_track_idx[ti_l] for ti_l in unmatched_t_local]
             unmatched_high = [int(high_idx[di_l]) for di_l in unmatched_d_local]
         else:
@@ -320,12 +423,31 @@ class UncertaintyAwareRGBTTracker:
             for ti_l, di_l in matches_lo:
                 t = self.tracks[unmatched_tracks[ti_l]]
                 di = int(low_idx[di_l])
-                self._update_track(t, boxes[di], scores[di], cls_ids[di], uncertainties[di], None if embs is None else embs[di])
+                self._update_track(
+                    t,
+                    boxes[di],
+                    scores[di],
+                    cls_ids[di],
+                    uncertainties[di],
+                    None if embs is None else embs[di],
+                    rgb_emb=None if r_embs is None else r_embs[di],
+                    ir_emb=None if i_embs is None else i_embs[di],
+                    rgb_unc=None if r_uncs is None else float(r_uncs[di]),
+                    ir_unc=None if i_uncs is None else float(i_uncs[di]),
+                )
             unmatched_tracks = [unmatched_tracks[ti_l] for ti_l in unmatched_t_local]
 
         # Spawn new tracks for unmatched high-confidence detections
         for di in unmatched_high:
-            self._spawn_track(boxes[di], scores[di], cls_ids[di], uncertainties[di], None if embs is None else embs[di])
+            self._spawn_track(
+                boxes[di],
+                scores[di],
+                cls_ids[di],
+                uncertainties[di],
+                None if embs is None else embs[di],
+                rgb_emb=None if r_embs is None else r_embs[di],
+                ir_emb=None if i_embs is None else i_embs[di],
+            )
 
         # Prune stale tracks
         self.tracks = [t for t in self.tracks if t.time_since_update <= self.max_age]
@@ -333,14 +455,16 @@ class UncertaintyAwareRGBTTracker:
         outputs = []
         for t in self.tracks:
             if t.time_since_update == 0 and t.hits >= self.min_hits:
-                outputs.append(
-                    {
-                        "track_id": t.track_id,
-                        "box_xyxy": t.box_xyxy.copy(),
-                        "score": t.score,
-                        "cls_id": t.cls_id,
-                        "uncertainty": t.uncertainty,
-                        "last_alpha": t.last_alpha,
-                    }
-                )
+                rec = {
+                    "track_id": t.track_id,
+                    "box_xyxy": t.box_xyxy.copy(),
+                    "score": t.score,
+                    "cls_id": t.cls_id,
+                    "uncertainty": t.uncertainty,
+                    "last_alpha": t.last_alpha,
+                }
+                if decoupled:
+                    rec["last_alpha_rgb"] = t.last_alpha_rgb
+                    rec["last_alpha_ir"] = t.last_alpha_ir
+                outputs.append(rec)
         return outputs

@@ -235,62 +235,78 @@ def fast_auroc(scores: np.ndarray, labels: np.ndarray) -> float:
 
 
 @torch.no_grad()
-def run_eval(model, loader, device, nc: int, imgsz: int, mode: str = "clean", conf_thr: float = 0.05) -> dict:
+def run_eval(
+    model,
+    loader,
+    device,
+    nc: int,
+    imgsz: int,
+    mode: str = "clean",
+    conf_thr: float = 0.05,
+    force_o2m: bool = False,
+) -> dict:
     model.eval()
     head = model.model[-1]
-    end2end = bool(getattr(head, "end2end", False))
+    orig_end2end = bool(getattr(head, "end2end", False))
+    use_end2end = orig_end2end and (not force_o2m)
     preds_all, gts_all = [], []
     u_scores_all, u_labels_all = [], []
 
-    for batch in loader:
-        imgs = batch["img"].to(device)
-        B, C, H, W = imgs.shape
+    try:
+        if orig_end2end and force_o2m:
+            head.end2end = False
+        for batch in loader:
+            imgs = batch["img"].to(device)
+            B, C, H, W = imgs.shape
 
-        if mode == "corrupt_shift":
-            imgs[:, 3:] = torch.roll(imgs[:, 3:], shifts=(4, 6), dims=(2, 3))
-            noise = torch.randn_like(imgs[:, :3, :, W // 2 :]) * 0.45
-            imgs[:, :3, :, W // 2 :] = (imgs[:, :3, :, W // 2 :] + noise).clamp(0.0, 1.0)
-        elif mode == "drop_rgb":
-            imgs[:, :3] = 0.0
+            if mode == "corrupt_shift":
+                imgs[:, 3:] = torch.roll(imgs[:, 3:], shifts=(4, 6), dims=(2, 3))
+                noise = torch.randn_like(imgs[:, :3, :, W // 2 :]) * 0.45
+                imgs[:, :3, :, W // 2 :] = (imgs[:, :3, :, W // 2 :] + noise).clamp(0.0, 1.0)
+            elif mode == "drop_rgb":
+                imgs[:, :3] = 0.0
 
-        out = model(imgs)
-        if end2end:
-            dets = out[0] if isinstance(out, tuple) else out
-            for bi in range(B):
-                row = dets[bi].cpu().numpy()
-                keep = row[row[:, 4] >= conf_thr]
-                preds_all.append(keep)
-        else:
-            raw = out[0] if isinstance(out, tuple) else out
-            nms_out = non_max_suppression(raw, conf_thres=conf_thr, iou_thres=0.5, max_det=100)
-            for bi in range(B):
-                preds_all.append(nms_out[bi].cpu().numpy())
-
-        if mode == "corrupt_shift":
-            for m in model.modules():
-                if isinstance(m, (GatedSpatialFusion_V4, GatedSpatialFusion_V5)) and getattr(m, "active_unc_maps", None) is not None:
-                    um = m.active_unc_maps[:, 0:1].cpu().numpy()  # (B, 1, fh, fw)
-                    fh, fw = um.shape[-2:]
-                    lbl = np.zeros_like(um)
-                    lbl[:, :, :, fw // 2 :] = 1.0
-                    u_scores_all.append(um.reshape(-1))
-                    u_labels_all.append(lbl.reshape(-1))
-                    break
-
-        # Build GT xyxy in pixel coords
-        b_idx = batch["batch_idx"].numpy()
-        b_cls = batch["cls"].numpy()
-        b_box = batch["bboxes"].numpy()
-        for bi in range(B):
-            mask = b_idx == bi
-            if mask.any():
-                c_i = b_cls[mask]
-                cx, cy, bw, bh = np.split(b_box[mask] * imgsz, 4, axis=-1)
-                x1, y1 = cx - 0.5 * bw, cy - 0.5 * bh
-                x2, y2 = cx + 0.5 * bw, cy + 0.5 * bh
-                gts_all.append(np.concatenate([c_i, x1, y1, x2, y2], axis=-1))
+            out = model(imgs)
+            if use_end2end:
+                dets = out[0] if isinstance(out, tuple) else out
+                for bi in range(B):
+                    row = dets[bi].cpu().numpy()
+                    keep = row[row[:, 4] >= conf_thr]
+                    preds_all.append(keep)
             else:
-                gts_all.append(np.zeros((0, 5), dtype=np.float32))
+                raw = out[0] if isinstance(out, tuple) else out
+                nms_out = non_max_suppression(raw, conf_thres=conf_thr, iou_thres=0.5, max_det=100)
+                for bi in range(B):
+                    preds_all.append(nms_out[bi].cpu().numpy())
+
+            if mode == "corrupt_shift":
+                for m in model.modules():
+                    if isinstance(m, (GatedSpatialFusion_V4, GatedSpatialFusion_V5)) and getattr(m, "active_unc_maps", None) is not None:
+                        um = m.active_unc_maps[:, 0:1].cpu().numpy()  # (B, 1, fh, fw)
+                        fh, fw = um.shape[-2:]
+                        lbl = np.zeros_like(um)
+                        lbl[:, :, :, fw // 2 :] = 1.0
+                        u_scores_all.append(um.reshape(-1))
+                        u_labels_all.append(lbl.reshape(-1))
+                        break
+
+            # Build GT xyxy in pixel coords
+            b_idx = batch["batch_idx"].numpy()
+            b_cls = batch["cls"].numpy()
+            b_box = batch["bboxes"].numpy()
+            for bi in range(B):
+                mask = b_idx == bi
+                if mask.any():
+                    c_i = b_cls[mask]
+                    cx, cy, bw, bh = np.split(b_box[mask] * imgsz, 4, axis=-1)
+                    x1, y1 = cx - 0.5 * bw, cy - 0.5 * bh
+                    x2, y2 = cx + 0.5 * bw, cy + 0.5 * bh
+                    gts_all.append(np.concatenate([c_i, x1, y1, x2, y2], axis=-1))
+                else:
+                    gts_all.append(np.zeros((0, 5), dtype=np.float32))
+    finally:
+        if orig_end2end and force_o2m:
+            head.end2end = True
 
     metrics = evaluate_map(preds_all, gts_all, nc=nc)
     if mode == "corrupt_shift":
@@ -299,6 +315,89 @@ def run_eval(model, loader, device, nc: int, imgsz: int, mode: str = "clean", co
         else:
             metrics["corruption_auroc"] = 0.5
     return metrics
+
+
+def load_pretrained_dual_stream(model: DetectionModel, ckpt_path: Path, variant: str) -> dict:
+    """Transfer single-stream RGB pretrained backbone weights (e.g. yolo11n.pt)
+    into both RGB and IR streams of a dual-stream RGB-T model.
+
+    For 1-channel IR stems, averages the 3-channel RGB stem kernel across the input
+    channel dimension (``src.mean(dim=1, keepdim=True)``) to preserve spatial edge
+    filters cleanly.
+    """
+    ckpt = torch.load(str(ckpt_path), map_location="cpu", weights_only=False)
+    if isinstance(ckpt, dict) and "model" in ckpt:
+        src_obj = ckpt["model"]
+        src_sd = src_obj.float().state_dict() if hasattr(src_obj, "state_dict") else src_obj
+    elif isinstance(ckpt, dict) and "state_dict" in ckpt:
+        src_sd = ckpt["state_dict"]
+    else:
+        src_sd = ckpt
+
+    if variant.startswith("yolo11"):
+        n_layers = 9  # src 0..8 -> rgb 2..10, ir 12..20
+        rgb_off, ir_off = 2, 12
+    else:
+        n_layers = 11  # src 0..10 -> rgb 2..12, ir 14..24
+        rgb_off, ir_off = 2, 14
+
+    dst_sd = model.state_dict()
+    ir_stem_key = f"model.{ir_off}.conv.weight"
+    loaded_tensors = 0
+    loaded_params = 0
+
+    for k, src_t in src_sd.items():
+        if not k.startswith("model."):
+            continue
+        parts = k.split(".", 2)
+        if len(parts) < 3 or not parts[1].isdigit():
+            continue
+        src_idx = int(parts[1])
+        if src_idx >= n_layers:
+            continue
+        suffix = parts[2]
+        for off in (rgb_off, ir_off):
+            dst_k = f"model.{src_idx + off}.{suffix}"
+            if dst_k not in dst_sd:
+                continue
+            dst_t = dst_sd[dst_k]
+            if dst_t.shape == src_t.shape:
+                dst_sd[dst_k] = src_t.to(device=dst_t.device, dtype=dst_t.dtype)
+                loaded_tensors += 1
+                loaded_params += int(dst_t.numel())
+            elif (
+                dst_k == ir_stem_key
+                and src_t.ndim == 4
+                and dst_t.ndim == 4
+                and src_t.shape[1] == 3
+                and dst_t.shape[1] == 1
+                and src_t.shape[0] == dst_t.shape[0]
+                and src_t.shape[2:] == dst_t.shape[2:]
+            ):
+                dst_sd[dst_k] = src_t.mean(dim=1, keepdim=True).to(device=dst_t.device, dtype=dst_t.dtype)
+                loaded_tensors += 1
+                loaded_params += int(dst_t.numel())
+
+    model.load_state_dict(dst_sd, strict=True)
+    total_params = sum(p.numel() for p in model.parameters())
+    stats = {
+        "loaded_tensors": loaded_tensors,
+        "loaded_params": loaded_params,
+        "total_params": total_params,
+        "pct_loaded": round(100.0 * loaded_params / max(1, total_params), 2),
+    }
+    print(
+        f"[{variant}] pretrained transfer from {ckpt_path.name}: "
+        f"{loaded_tensors} tensors, {loaded_params:,}/{total_params:,} params ({stats['pct_loaded']}%)"
+    )
+    return stats
+
+
+def set_fusion_dropout(model: nn.Module, p: float) -> None:
+    """Update modality dropout probability on all GatedSpatialFusion V3/V4/V5 layers."""
+    for m in model.modules():
+        if isinstance(m, (GatedSpatialFusion_V3, GatedSpatialFusion_V4, GatedSpatialFusion_V5)):
+            m.dropout_prob = float(p)
 
 
 def build_model(variant: str, nc: int, device: str) -> DetectionModel:
@@ -330,6 +429,10 @@ def main():
     p.add_argument("--optimizer", default="adamw", choices=["musgd", "adamw"])
     p.add_argument("--corrupt-aug", action="store_true", default=True)
     p.add_argument("--no-corrupt-aug", dest="corrupt_aug", action="store_false")
+    p.add_argument("--pretrained", type=Path, default=None, help="Path to single-stream RGB pretrained checkpoint (e.g. yolo11n.pt).")
+    p.add_argument("--target-dropout", type=float, default=0.15, help="Target modality dropout probability on fusion layers.")
+    p.add_argument("--dropout-warmup", action="store_true", default=False, help="Ramp fusion modality dropout linearly from 0 to --target-dropout over first 35% epochs.")
+    p.add_argument("--gate-loss-weight", type=float, default=0.02, help="Auxiliary illumination gate loss weight.")
     p.add_argument("--out-dir", type=Path, default=Path("runs/rgbt_exp"))
     args = p.parse_args()
 
@@ -345,15 +448,20 @@ def main():
     va_loader = DataLoader(va_ds, batch_size=args.batch, shuffle=False, collate_fn=collate_fn, num_workers=0)
 
     model = build_model(args.variant, nc=args.nc, device=device)
+    pretrained_stats = None
+    if args.pretrained is not None:
+        pretrained_stats = load_pretrained_dual_stream(model, args.pretrained, args.variant)
+    if not args.dropout_warmup:
+        set_fusion_dropout(model, args.target_dropout)
     total_params = sum(p.numel() for p in model.parameters())
     is_e2e = bool(getattr(model.model[-1], "end2end", False))
 
     if is_e2e:
         base_crit = ProgE2EDetectLoss(model)
-        crit = GatedDetectionLoss(model, base_crit, gate_loss_weight=0.02, unc_reg_weight=0.005, flow_tv_weight=0.005)
+        crit = GatedDetectionLoss(model, base_crit, gate_loss_weight=args.gate_loss_weight, unc_reg_weight=0.005, flow_tv_weight=0.005)
     else:
         base_crit = model.init_criterion()
-        crit = GatedDetectionLoss(model, base_crit, gate_loss_weight=0.02, unc_reg_weight=0.005, flow_tv_weight=0.005)
+        crit = GatedDetectionLoss(model, base_crit, gate_loss_weight=args.gate_loss_weight, unc_reg_weight=0.005, flow_tv_weight=0.005)
 
     if args.optimizer == "musgd" and is_e2e:
         opt = MuSGD(model.parameters(), lr=args.lr, momentum=0.9, weight_decay=5e-4, muon_ratio=0.5, ns_steps=3)
@@ -363,7 +471,11 @@ def main():
     t0 = time.perf_counter()
     best_map = -1.0
     history = []
+    warmup_end_ep = max(1, int(0.35 * args.epochs))
     for epoch in range(args.epochs):
+        if args.dropout_warmup:
+            frac = min(1.0, epoch / float(warmup_end_ep))
+            set_fusion_dropout(model, args.target_dropout * frac)
         if is_e2e:
             base_crit.set_progress(epoch / max(args.epochs - 1, 1))
         # Warmup (2 epochs) + Cosine decay
@@ -439,6 +551,7 @@ def main():
         model.load_state_dict(torch.load(str(args.out_dir / "best.pt"), map_location=device, weights_only=True))
 
     clean_res = run_eval(model, va_loader, device, args.nc, args.imgsz, mode="clean")
+    clean_o2m_res = run_eval(model, va_loader, device, args.nc, args.imgsz, mode="clean", force_o2m=True) if is_e2e else None
     corrupt_res = run_eval(model, va_loader, device, args.nc, args.imgsz, mode="corrupt_shift")
     drop_res = run_eval(model, va_loader, device, args.nc, args.imgsz, mode="drop_rgb")
 
@@ -454,8 +567,14 @@ def main():
         "batch": args.batch,
         "seed": args.seed,
         "optimizer": args.optimizer if is_e2e else "adamw",
+        "pretrained": args.pretrained.name if args.pretrained is not None else None,
+        "pretrained_stats": pretrained_stats,
+        "dropout_warmup": args.dropout_warmup,
+        "target_dropout": args.target_dropout,
+        "gate_loss_weight": args.gate_loss_weight,
         "elapsed_s": round(time.perf_counter() - t0, 1),
         "clean": clean_res,
+        "clean_o2m": clean_o2m_res,
         "corrupt_shift": corrupt_res,
         "drop_rgb": drop_res,
         "history": history,
