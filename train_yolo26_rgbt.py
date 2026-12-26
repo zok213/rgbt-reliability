@@ -325,7 +325,9 @@ def main():
     p.add_argument("--batch", type=int, default=8)
     p.add_argument("--lr", type=float, default=1e-3)
     p.add_argument("--seed", type=int, default=42)
-    p.add_argument("--optimizer", default="musgd", choices=["musgd", "adamw"])
+    p.add_argument("--optimizer", default="adamw", choices=["musgd", "adamw"])
+    p.add_argument("--corrupt-aug", action="store_true", default=True)
+    p.add_argument("--no-corrupt-aug", dest="corrupt_aug", action="store_false")
     p.add_argument("--out-dir", type=Path, default=Path("runs/rgbt_exp"))
     args = p.parse_args()
 
@@ -378,10 +380,39 @@ def main():
             if batch["bboxes"].shape[0] == 0:
                 continue
             imgs = batch["img"].to(device)
+            B_cur, _, H_cur, W_cur = imgs.shape
+            corrupt_mask = None
+            if args.corrupt_aug and np.random.rand() < 0.35:
+                # Identical perturbation across all variants for fair comparison:
+                # localized half-frame noise/glare on RGB + small IR shift
+                imgs = imgs.clone()
+                imgs[:, 3:] = torch.roll(imgs[:, 3:], shifts=(int(np.random.randint(-4, 5)), int(np.random.randint(-4, 5))), dims=(2, 3))
+                corrupt_mask = torch.zeros((B_cur, 1, H_cur, W_cur), device=device)
+                if np.random.rand() < 0.5:
+                    imgs[:, :3, :, W_cur // 2 :] = (imgs[:, :3, :, W_cur // 2 :] + torch.randn_like(imgs[:, :3, :, W_cur // 2 :]) * 0.4).clamp(0.0, 1.0)
+                    corrupt_mask[:, :, :, W_cur // 2 :] = 1.0
+                else:
+                    imgs[:, :3, :, : W_cur // 2] = (imgs[:, :3, :, : W_cur // 2] + torch.randn_like(imgs[:, :3, :, : W_cur // 2]) * 0.4).clamp(0.0, 1.0)
+                    corrupt_mask[:, :, :, : W_cur // 2] = 1.0
             batch["img"] = imgs
             opt.zero_grad()
             preds = model(imgs)
-            loss, _ = crit(preds, batch)
+            if corrupt_mask is not None:
+                # Supervise V4 spatial uncertainty heads explicitly against the known corruption mask
+                extra_u = torch.zeros((), device=device)
+                n_u = 0
+                for m in model.modules():
+                    if isinstance(m, GatedSpatialFusion_V4) and getattr(m, "active_log_vars", None) is not None:
+                        lv_r = m.active_log_vars[:, 0:1].float()
+                        cm = F.interpolate(corrupt_mask, size=lv_r.shape[-2:], mode="nearest")
+                        u_tgt = torch.where(cm > 0.5, torch.full_like(lv_r, 2.0), torch.full_like(lv_r, -1.0))
+                        extra_u = extra_u + F.mse_loss(lv_r, u_tgt)
+                        n_u += 1
+                loss, _ = crit(preds, batch)
+                if n_u > 0:
+                    loss = loss + 0.25 * (extra_u / n_u)
+            else:
+                loss, _ = crit(preds, batch)
             if not torch.isfinite(loss):
                 continue
             loss.backward()

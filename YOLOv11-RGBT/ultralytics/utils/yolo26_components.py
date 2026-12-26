@@ -123,14 +123,15 @@ class ProgE2EDetectLoss:
             min_radius_px=min_radius_px,
         )
         self.progress = 0.0
-        self.w_o2m = 1.0
-        self.w_o2o = 0.5
+        self.w_o2m = 1.4
+        self.w_o2o = 0.6
 
     def set_progress(self, progress: float) -> tuple[float, float]:
         p = float(max(0.0, min(1.0, progress)))
         self.progress = p
-        self.w_o2m = 1.0 - 0.6 * p
-        self.w_o2o = 0.5 + 1.0 * p
+        # Constant sum w_o2m + w_o2o = 2.0 prevents artificial total-loss inflation
+        self.w_o2m = 1.4 - 0.8 * p
+        self.w_o2o = 0.6 + 0.8 * p
         return self.w_o2m, self.w_o2o
 
     def __call__(self, preds, batch):

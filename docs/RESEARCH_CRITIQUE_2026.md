@@ -125,3 +125,32 @@ Adding the zero-init gated complementary residual branch (`comp_conv` + `comp_ga
   - ONNX file size: **`16.32 MB`**, output shape **`[1, 300, 6]`** (NMS-free `end2end=True`, `reg_max=1`), `onnx.checker` **PASS**.
   - Score-channel parity (`np.sort`): `max_abs_diff = 1.58e-5` *(raw unsorted box `topk` indices swap on tied untrained random scores)*.
   - Latency: PyTorch CPU **`489.08 ms`** → ONNXRuntime CPU **`318.48 ms`** (**`1.54×` speedup, `-34.9%`**).
+
+
+---
+
+## 7. Real `Frencis/M3FD_RGBT` Detection Benchmark, Trained ONNX Parity & Tracker Results
+
+### A. Cold-Start Detection Benchmark (`240` train / `80` val 4ch TIFF, 6 classes, `320×320`, `15` epochs, `AdamW`, `NVIDIA GeForce MX550`)
+
+| Model | Params | Clean `mAP@50` | Clean `mAP@50:95` | Recall | Corrupt+Shift `mAP@50` | Drop-RGB `mAP@50` | Eval Corruption AUROC |
+| :--- | ---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `yolo11n-concat` | `3,796,066` | **`0.2040`** | **`0.0987`** | **`0.3715`** | **`0.0732`** | **`0.0982`** | `0.5000` |
+| `yolo11n-v3` | `3,745,789` | `0.0901` | `0.0317` | `0.3239` | `0.0371` | `0.0850` | `0.5000` |
+| `yolo26n-v4` | `4,361,324` | `0.0633` | `0.0189` | `0.3611` | `0.0230` | `0.0546` | **`0.9933`** |
+
+**Honest Takeaway:** With `nn.Softplus()` replacing `nn.Identity()` for DFL-free (`reg_max=1`) offsets and constant-sum `ProgLoss` (`w_o2m + w_o2o = 2.0`), `yolo26n-v4` converged smoothly (`loss 69.55 → 43.46`, `-37.5%`), matched `Concat`'s recall (`0.3611` vs `0.3715`), and delivered **`0.9933` Eval Corruption AUROC** in a single forward pass. However, under a short 15-epoch cold-start schedule with only 240 images, the `one2one` dual head lags `one2many` `Concat` in precision (`mAP@50 = 0.0633` vs `0.2040`). Full-dataset pretrained training (`100+` epochs on `T4/A100`) is the clear next step.
+
+### B. Trained ONNXRuntime Verification (`yolo26n-v4/best.pt`, `320×320`, `opset=17`, `FP32`)
+- **Size:** `16.36 MB`, output `[1, 300, 6]` (NMS-free), `onnx.checker` **PASS**.
+- **Exact Numerical Parity:** `max_abs_diff = 6.1e-5`, `mean_abs_diff = 3.76e-6`.
+- **CPU Speedup:** PyTorch `205.13 ms` → ONNXRuntime **`35.46 ms` (`28.2 FPS`, `5.78×` speedup, `-82.7%` latency)**.
+
+### C. 20-Sequence Multi-Target Crossing Tracker Benchmark (`benchmark_tracker.py`)
+| Tracker | `MOTA` | `IDF1` | `IDSW` | `FN` |
+| :--- | :---: | :---: | :---: | :---: |
+| IoU-only (`ByteTrack`-style) | `0.6443` | `0.5029` | `493` | `3676` |
+| Unweighted Appearance | `0.6681` | `0.5359` | **`394`** | `3560` |
+| **`UncertaintyAwareRGBTTracker`** | **`0.6712`** | **`0.6584`** | `511` | **`3373`** |
+
+Uncertainty-gated Kalman `R` + exponential EMA prototype protection raised **`IDF1` by `+12.25 pp`** over unweighted appearance (`+15.55 pp` over IoU-only) and achieved the best `MOTA` and lowest `FN` under smoke/glare bursts, with a modest increase in transient crossing `IDSW` (`394 → 511`).

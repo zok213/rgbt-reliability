@@ -136,8 +136,16 @@ Zero-init `model.eval()` comparison on a composite half-night (left) / half-day 
 On a strict video-disjoint split (`81` train / `43` unseen test pairs, `3` seeds on `MX550` GPU) with the upgraded **`V4.1` zero-init gated complementary residual branch** (`comp_conv` + `comp_gamma`) and balanced auxiliary weights (`0.002`):
 - **Eval-Time Corruption AUROC:** `Concat = 0.5000`, `V3 = 0.5000` (inactive at `eval()`), **`V4.1 = 0.9999 ± 0.0000`**.
 - **MSE Reduction (`V4` -> `V4.1`):** `clean 0.00257 → 0.00206` (`-19.8%`), `shift 0.00276 → 0.00247` (`-10.5%`), `corrupt 0.00249 → 0.00224` (`-10.0%`), `dropRGB 0.00439 → 0.00369` (`-15.9%`). Simple `Concat` remains slightly lower in raw MSE (`0.00177` clean) on this tiny `81`-frame proxy, underscoring why full-scale detection benchmarks (`M3FD_RGBT`, `LLVIP`, `RGBT-Tiny`) are required via `train_yolo26_rgbt.py`.
-- **ONNX Export (`export_yolo26_onnx.py`, `opset=17`, `float32` grid fix, `yolo26n-RGBT-v4` @ `640×640`):** `16.32 MB`, output `[1, 300, 6]`, `onnx.checker` passed, score-channel `max_abs_diff = 1.58e-5`, **PyTorch CPU `489.08 ms` → ONNXRuntime CPU `318.48 ms` (`1.54×` speedup, `-34.9%` latency)**.
-- **Full Detection Training & Export CLIs:** Use [train_yolo26_rgbt.py](train_yolo26_rgbt.py) (supports `yolo11n-concat`, `yolo11n-v3`, `yolo26n-v4`, `yolo26s-v4`, `yolo26n-v4-6c`) and [export_yolo26_onnx.py](export_yolo26_onnx.py). Full details in [docs/RESEARCH_CRITIQUE_2026.md](docs/RESEARCH_CRITIQUE_2026.md).
+- **Trained `M3FD_RGBT` Micro-Benchmark (`240` train / `80` val 4ch TIFF, 6 classes, `320×320`, `15` epochs from scratch, `AdamW`, `MX550` GPU):**
+  - `yolo11n-concat`: Clean `mAP@50 = 0.2040` (`mAP@50:95 = 0.0987`, `R = 0.3715`) · Corrupt+Shift `mAP@50 = 0.0732` · Drop-RGB `mAP@50 = 0.0982` · AUROC `0.5000`
+  - `yolo11n-v3`: Clean `mAP@50 = 0.0901` (`mAP@50:95 = 0.0317`, `R = 0.3239`) · Corrupt+Shift `mAP@50 = 0.0371` · Drop-RGB `mAP@50 = 0.0850` · AUROC `0.5000`
+  - `yolo26n-v4` (`Softplus` DFL-free + constant-sum `ProgLoss`): Clean `mAP@50 = 0.0633` (`mAP@50:95 = 0.0189`, `R = 0.3611`) · Corrupt+Shift `mAP@50 = 0.0230` · Drop-RGB `mAP@50 = 0.0546` · **AUROC `0.9933`** *(note: from-scratch `one2one` dual heads require longer schedules + pretrained init to close the precision gap vs `one2many` `Concat`)*.
+- **Trained ONNXRuntime Export (`yolo26n-v4/best.pt` @ `320×320`, `opset=17`, `FP32`):** **`16.36 MB`**, output `[1, 300, 6]`, `onnx.checker` **PASS**, **`max_abs_diff = 6.1e-5`**, `mean_abs_diff = 3.76e-6`, PyTorch CPU **`205.13 ms`** → ONNXRuntime CPU **`35.46 ms` (`28.2 FPS`, `5.78×` speedup, `-82.7%` latency)**.
+- **20-Sequence Multi-Target Tracking Benchmark (`benchmark_tracker.py`, crossing targets + smoke/glare bursts):**
+  - IoU-only (`ByteTrack`-style): `MOTA = 0.6443`, `IDF1 = 0.5029`, `IDSW = 493`
+  - Unweighted Appearance: `MOTA = 0.6681`, `IDF1 = 0.5359`, `IDSW = 394`
+  - **`UncertaintyAwareRGBTTracker`:** **`MOTA = 0.6712`**, **`IDF1 = 0.6584` (`+12.25 pp` vs unweighted)**, `FN = 3373` (lowest), `IDSW = 511`.
+- **Full Detection Training, Export & Tracker CLIs:** [train_yolo26_rgbt.py](train_yolo26_rgbt.py), [export_yolo26_onnx.py](export_yolo26_onnx.py), and [benchmark_tracker.py](benchmark_tracker.py). Full details in [docs/RESEARCH_CRITIQUE_2026.md](docs/RESEARCH_CRITIQUE_2026.md).
 
 ## Repository Structure
 

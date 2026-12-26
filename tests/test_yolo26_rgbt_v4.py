@@ -160,9 +160,9 @@ def test_yolo26_rgbt_v4_end2end_forward_and_stal_progloss_musgd(cfg_rel, ch):
     }
     prog = ProgE2EDetectLoss(model)
     w_o2m_0, w_o2o_0 = prog.set_progress(0.0)
-    assert w_o2m_0 == 1.0 and w_o2o_0 == 0.5
+    assert abs(w_o2m_0 - 1.4) < 1e-6 and abs(w_o2o_0 - 0.6) < 1e-6
     w_o2m_1, w_o2o_1 = prog.set_progress(1.0)
-    assert abs(w_o2m_1 - 0.4) < 1e-6 and abs(w_o2o_1 - 1.5) < 1e-6
+    assert abs(w_o2m_1 - 0.6) < 1e-6 and abs(w_o2o_1 - 1.4) < 1e-6
     prog.set_progress(0.3)
 
     crit = GatedDetectionLoss(model, prog)

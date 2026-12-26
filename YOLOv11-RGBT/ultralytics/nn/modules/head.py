@@ -60,7 +60,7 @@ class Detect(nn.Module):
                 for x in ch
             )
         )
-        self.dfl = DFL(self.reg_max) if self.reg_max > 1 else nn.Identity()
+        self.dfl = DFL(self.reg_max) if self.reg_max > 1 else nn.Softplus()
 
         if self.end2end:
             self.one2one_cv2 = copy.deepcopy(self.cv2)
@@ -208,7 +208,7 @@ class DetectDeepDBB(nn.Module):
             )
             for x in ch
         )
-        self.dfl = DFL(self.reg_max) if self.reg_max > 1 else nn.Identity()
+        self.dfl = DFL(self.reg_max) if self.reg_max > 1 else nn.Softplus()
 
         if self.end2end:
             self.one2one_cv2 = copy.deepcopy(self.cv2)
@@ -351,7 +351,7 @@ class DetectWDBB(nn.Module):
             )
             for x in ch
         )
-        self.dfl = DFL(self.reg_max) if self.reg_max > 1 else nn.Identity()
+        self.dfl = DFL(self.reg_max) if self.reg_max > 1 else nn.Softplus()
 
         if self.end2end:
             self.one2one_cv2 = copy.deepcopy(self.cv2)
@@ -943,7 +943,7 @@ class DetectV8(nn.Module):
             nn.Sequential(Conv(x, c2, 3), Conv(c2, c2, 3), nn.Conv2d(c2, 4 * self.reg_max, 1)) for x in ch
         )
         self.cv3 = nn.ModuleList(nn.Sequential(Conv(x, c3, 3), Conv(c3, c3, 3), nn.Conv2d(c3, self.nc, 1)) for x in ch)
-        self.dfl = DFL(self.reg_max) if self.reg_max > 1 else nn.Identity()
+        self.dfl = DFL(self.reg_max) if self.reg_max > 1 else nn.Softplus()
 
         if self.end2end:
             self.one2one_cv2 = copy.deepcopy(self.cv2)
@@ -1090,7 +1090,7 @@ class DetectAux(nn.Module):
             nn.Sequential(DWConv(c3, c3, 3), Conv(c3, c3, 1)),
             nn.Conv2d(c3, self.nc, 1),
         ) for x in ch[:self.nl])
-        self.dfl = DFL(self.reg_max) if self.reg_max > 1 else nn.Identity()
+        self.dfl = DFL(self.reg_max) if self.reg_max > 1 else nn.Softplus()
 
         self.cv4 = nn.ModuleList(
             nn.Sequential(Conv(x, c2, 3), Conv(c2, c2, 3), nn.Conv2d(c2, 4 * self.reg_max, 1)) for x in ch[self.nl:])
@@ -1202,7 +1202,7 @@ class Detect_LSCD(nn.Module):
         self.cv2 = nn.Conv2d(hidc, 4 * self.reg_max, 1)
         self.cv3 = nn.Conv2d(hidc, self.nc, 1)
         self.scale = nn.ModuleList(Scale(1.0) for x in ch)
-        self.dfl = DFL(self.reg_max) if self.reg_max > 1 else nn.Identity()
+        self.dfl = DFL(self.reg_max) if self.reg_max > 1 else nn.Softplus()
 
     def forward(self, x):
         """Concatenates and returns predicted bounding boxes and class probabilities."""
