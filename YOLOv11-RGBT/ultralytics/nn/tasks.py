@@ -21,7 +21,7 @@ from ultralytics.nn.modules import (
     C3TR,
     ELAN1, ELAN, ELAN_H, MP_1, MP_2, ELAN_t, SPPCSPCSIM, SPPELAN, SPPCSPC,
     OBB,
-    PSA, CrossAttentionShared, CrossMLCA, TensorSelector, CrossMLCAv2, GatedSpatialFusion, GatedSpatialFusion_V3, DeepDiverseBranchBlock, CBAM,
+    PSA, CrossAttentionShared, CrossMLCA, TensorSelector, CrossMLCAv2, GatedSpatialFusion, GatedSpatialFusion_V3, GatedSpatialFusion_V4, DeepDiverseBranchBlock, CBAM,
     RecursionDiverseBranchBlock,MANet, HyperComputeModule, MANet_FasterBlock, MANet_FasterCGLU, MANet_Star,
     C3k2_DeepDBB, C3k2_DBB, C3k2_WDBB, C2f_DeepDBB, C2f_WDBB, C2f_DBB, C3k_RDBB, C2f_RDBB, C3k2_RDBB, A2C2f,
     CrossC2f, CrossC3k2,
@@ -180,8 +180,8 @@ class BaseModel(torch.nn.Module):
                 self._profile_one_layer(m, x, dt)
             
             # FIX #2: Pass RGB image to GatedSpatialFusion for Illumination Modulation
-            if isinstance(m, (GatedSpatialFusion, GatedSpatialFusion_V3)):
-                # input_img is (B, 6, H, W). RGB is [:3].
+            if isinstance(m, (GatedSpatialFusion, GatedSpatialFusion_V3, GatedSpatialFusion_V4)):
+                # input_img is (B, C_in, H, W). RGB is [:3].
                 x = m(x, rgb_image=input_img[:, :3])
             else:
                 x = m(x)  # run
@@ -1113,7 +1113,7 @@ def parse_model(d, ch, verbose=True):  # model_dict, input_channels(3)
             args = [ch[f]]
         elif m is Concat:
             c2 = sum(ch[x] for x in f)
-        elif m in (GatedSpatialFusion, GatedSpatialFusion_V3):
+        elif m in (GatedSpatialFusion, GatedSpatialFusion_V3, GatedSpatialFusion_V4):
             c1 = sum(ch[x] for x in f)
             c2 = args[0]
             if c2 != nc:
@@ -1240,6 +1240,13 @@ def parse_model(d, ch, verbose=True):  # model_dict, input_channels(3)
                 args[2] = make_divisible(min(args[2], max_channels) * width, 8)
             if m in DETECT_CLASS + V10_DETECT_CLASS + SEGMENT_CLASS + POSE_CLASS + OBB_CLASS:
                 m.legacy = legacy
+            if m is Detect:
+                if "reg_max" in d:
+                    args.append(int(d["reg_max"]))
+                elif "end2end" in d:
+                    args.append(16)
+                if "end2end" in d:
+                    args.append(bool(d["end2end"]))
         elif m is RTDETRDecoder:  # special case, channels arg must be passed in index 1
             args.insert(1, [ch[x] for x in f])
         elif m is CBLinear:

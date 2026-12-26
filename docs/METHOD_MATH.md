@@ -84,3 +84,41 @@ For a feature map of spatial size $H \times W$, per-stream channel width $C$, an
 - Uncertainty & Illumination estimation: $\mathcal{O}(HW C + H_0 W_0)$ elementwise/pooling operations.
 - Optional projection $\mathcal{P}$ (`1x1` conv when $C \neq c_2$): $\mathcal{O}(HW C c_2)$ MACs.
 - **Spatial Overhead:** Linear $\mathcal{O}(HW C^2)$ in pixel count $HW$ — avoiding the quadratic $\mathcal{O}((HW)^2 C)$ memory and compute bottleneck of spatial cross-attention at `P3` ($80 \times 80 = 6{,}400$ tokens).
+
+
+---
+
+## `GatedSpatialFusion_V4`, `STAL`, `ProgLoss`, `MuSGD`, and Tracker Equations
+
+### 1. Bounded Residual Flow & Correspondence Reliability
+```math
+\Delta \mathbf{f} = \frac{2 \, s_{\max}}{\max(W, H)} \tanh\!\big(\mathrm{FlowConv}([F_{\mathrm{RGB}}, F_{\mathrm{IR}}])\big), \qquad F_{\mathrm{IR}}^{\mathrm{al}} = \mathrm{grid\_sample}(F_{\mathrm{IR}}, \mathbf{g} + \Delta\mathbf{f})
+```
+
+```math
+R = \sigma\!\Big(\mathrm{RelConv}\big([\cos(F_{\mathrm{RGB}}, F_{\mathrm{IR}}^{\mathrm{al}}),\; \|F_{\mathrm{RGB}} - F_{\mathrm{IR}}^{\mathrm{al}}\|_{1}]\big)\Big), \qquad F_{\mathrm{IR}}^{\mathrm{eff}} = R \odot F_{\mathrm{IR}}^{\mathrm{al}} + (1 - R) \odot F_{\mathrm{IR}}
+```
+
+### 2. Inference-Active Spatial Aleatoric Uncertainty
+```math
+v_m = \mathrm{softplus}\!\big(\mathrm{clamp}(\log \hat{\sigma}_m^2, -4, 4)\big), \qquad c_m = \exp\!\big(-|\alpha_m| \, v_m\big), \quad m \in \{\mathrm{RGB}, \mathrm{IR}\}
+```
+
+### 3. Spatial Luminance & Local Contrast Prior
+```math
+\sigma_L = \sqrt{\mathrm{clamp}\big(\mathrm{Pool}(L^2) - \mathrm{Pool}(L)^2,\, 10^{-6}\big)}, \qquad I(x, y) = \sigma\!\big(w_1 \bar{L}(x, y) + w_2 \sigma_L(x, y) + b\big)
+```
+
+### 4. Progressive End-to-End Loss & Auxiliary Regularization
+```math
+\mathcal{L}_{\mathrm{Prog}}(p) = (1.0 - 0.6 p)\,\mathcal{L}_{\mathrm{o2m}} + (0.5 + 1.0 p)\,\mathcal{L}_{\mathrm{o2o}}, \qquad p = \mathrm{clamp}\!\left(\frac{\mathrm{epoch}}{\mathrm{max\_epochs}}, 0, 1\right)
+```
+
+```math
+\mathcal{L}_{\mathrm{total}} = \mathcal{L}_{\mathrm{Prog}} + \lambda_g \sum_{\ell} \big(\mathrm{MSE}(\hat{w}_{\mathrm{RGB}}^{(\ell)}, t_{\mathrm{RGB}}) + \mathrm{MSE}(\hat{w}_{\mathrm{IR}}^{(\ell)}, t_{\mathrm{IR}})\big) + \lambda_u \sum_{\ell} (\bar{v}^{(\ell)} - 0.3)^2 + \lambda_f \sum_{\ell} \mathrm{TV}(\Delta\mathbf{f}^{(\ell)})
+```
+
+### 5. Uncertainty-Aware Kalman & Appearance EMA Update
+```math
+R_k = R_{\mathrm{base}} \cdot (1 + \kappa_R \, u_k), \qquad \alpha_k = \alpha_0 \exp(-\beta \, u_k)
+```

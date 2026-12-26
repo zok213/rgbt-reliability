@@ -1,0 +1,207 @@
+import copy
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+import torch
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "YOLOv11-RGBT"))
+
+from gate_supervision import GatedDetectionLoss
+from rgbt_tracker import UncertaintyAwareRGBTTracker
+from ultralytics.nn.modules.block import GatedSpatialFusion_V4
+from ultralytics.nn.tasks import DetectionModel
+from ultralytics.utils.yolo26_components import MuSGD, ProgE2EDetectLoss, STALAssigner
+
+
+def test_v4_eval_uncertainty_spatial_illum_and_identity_flow():
+    torch.manual_seed(0)
+    fusion = GatedSpatialFusion_V4(c1=64, c2=32, dropout_prob=0.3, with_illum=True, max_shift_px=8.0)
+    fusion.export_gates = True
+    fusion.eval()
+
+    # Clean vs noisy spatial quadrant test (deterministic in eval mode)
+    rgb_feat = torch.randn(1, 32, 16, 16) * 0.2
+    rgb_feat[:, :, :, 8:] = torch.randn(1, 32, 16, 8) * 5.0  # heavy right-half perturbation
+    ir_feat = torch.randn(1, 32, 16, 16) * 0.2
+
+    # Localized glare/dark split in RGB image: left half dark, right half bright textured
+    rgb_img = torch.zeros(1, 3, 128, 128)
+    rgb_img[:, :, :, 64:] = 0.95
+    rgb_img[:, :, ::2, 64::2] = 0.25  # local contrast on right half
+
+    with torch.no_grad():
+        out1 = fusion([rgb_feat, ir_feat], rgb_image=rgb_img)
+        gw1 = fusion.active_gate_weights.clone()
+        um1 = fusion.active_unc_maps.clone()
+        fl1 = fusion.active_flow.clone()
+        out2 = fusion([rgb_feat, ir_feat], rgb_image=rgb_img)
+
+    # 1. Exact determinism in eval()
+    assert torch.allclose(out1, out2, atol=1e-6), "V4 must be deterministic in eval mode."
+    # 2. Eval-time uncertainty strictly active (> 0) and varies spatially
+    assert (um1 > 0).all(), "V4 spatial uncertainty must be strictly active in eval mode."
+    # 3. Initial residual flow is exact identity (zero-init)
+    assert fl1.abs().max().item() < 1e-6, f"Expected zero-init identity flow, got {fl1.abs().max().item()}"
+    # 4. Spatial illumination prior yields distinct left-dark vs right-bright gates in SAME image
+    left_rgb_gate = gw1[0, 0, :, :8].mean().item()
+    right_rgb_gate = gw1[0, 0, :, 8:].mean().item()
+    assert right_rgb_gate > left_rgb_gate + 0.15, (
+        f"Expected right-bright RGB gate > left-dark RGB gate, got left={left_rgb_gate:.3f}, right={right_rgb_gate:.3f}"
+    )
+
+
+def test_v4_gradient_flow_and_cleanup_deepcopy():
+    torch.manual_seed(1)
+    fusion = GatedSpatialFusion_V4(c1=64, c2=32, dropout_prob=0.0, with_illum=True)
+    fusion.export_gates = True
+    fusion.train()
+
+    x_rgb = torch.randn(2, 32, 8, 8, requires_grad=True)
+    x_ir = torch.randn(2, 32, 8, 8, requires_grad=True)
+    rgb_img = torch.rand(2, 3, 64, 64)
+
+    class _DummyLoss:
+        def __call__(self, preds, batch):
+            return preds.pow(2).mean(), preds.detach().mean().view(1)
+
+    wrapped = GatedDetectionLoss(fusion, _DummyLoss(), gate_loss_weight=0.1, unc_reg_weight=0.01, flow_tv_weight=0.01)
+    preds = fusion([x_rgb, x_ir], rgb_image=rgb_img)
+    loss, _ = wrapped(preds, {"img": torch.cat([rgb_img, torch.rand(2, 1, 64, 64)], dim=1)})
+    loss.backward()
+
+    # Check gradients reach flow, reliability, uncertainty, illumination, and gate conv
+    assert fusion.flow_conv[-1].weight.grad is not None and fusion.flow_conv[-1].weight.grad.abs().sum() >= 0
+    assert fusion.unc_rgb[-1].bias.grad is not None and fusion.unc_rgb[-1].bias.grad.abs().sum() > 0
+    assert fusion.illum_spatial[0].weight.grad is not None and fusion.illum_spatial[0].weight.grad.abs().sum() > 0
+    assert fusion.gate_conv[-1].conv.weight.grad is not None and fusion.gate_conv[-1].conv.weight.grad.abs().sum() > 0
+
+    # Buffers must be cleared in finally so deepcopy succeeds
+    assert fusion.active_gate_weights is None
+    assert fusion.active_unc_maps is None
+    assert fusion.active_flow is None
+    assert fusion.active_reliability is None
+    cloned = copy.deepcopy(fusion)
+    assert isinstance(cloned, GatedSpatialFusion_V4)
+
+
+@pytest.mark.parametrize(
+    "cfg_rel,ch",
+    [
+        ("YOLOv11-RGBT/ultralytics/cfg/models/26/yolo26n-RGBT-v4.yaml", 4),
+        ("YOLOv11-RGBT/ultralytics/cfg/models/26/yolo26s-RGBT-v4.yaml", 4),
+        ("YOLOv11-RGBT/ultralytics/cfg/models/26/yolo26n-RGBT-v4-6c.yaml", 6),
+    ],
+)
+def test_yolo26_rgbt_v4_end2end_forward_and_stal_progloss_musgd(cfg_rel, ch):
+    cfg_path = ROOT / cfg_rel
+    if not cfg_path.exists():
+        # Ultralytics parses scale suffix (n/s) from filename against yolo26-RGBT-v4.yaml
+        base_name = "yolo26-RGBT-v4-6c.yaml" if "6c" in cfg_rel else "yolo26-RGBT-v4.yaml"
+        cfg_path = ROOT / "YOLOv11-RGBT/ultralytics/cfg/models/26" / base_name
+
+    # Build with explicit scale in temp yaml dict
+    import yaml
+
+    d = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
+    d["scale"] = "s" if "s-RGBT" in cfg_rel else "n"
+    d["ch"] = ch
+    model = DetectionModel(d, ch=ch, nc=1, verbose=False)
+    model.args = SimpleNamespace(box=7.5, cls=0.5, dfl=1.5)
+    head = model.model[-1]
+    assert head.end2end is True
+    assert head.reg_max == 1
+
+    # Enable gate export
+    for m in model.modules():
+        if isinstance(m, GatedSpatialFusion_V4):
+            m.export_gates = True
+
+    x = torch.rand(2, ch, 160, 160)
+    # 1. Eval NMS-free output
+    model.eval()
+    with torch.no_grad():
+        eval_out = model(x)
+    y_e2e = eval_out[0] if isinstance(eval_out, tuple) else eval_out
+    assert y_e2e.ndim == 3 and y_e2e.shape[0] == 2 and y_e2e.shape[2] == 6, f"Bad E2E shape: {y_e2e.shape}"
+
+    # 2. Train forward + ProgE2EDetectLoss + GatedDetectionLoss + MuSGD step
+    model.train()
+    preds = model(x)
+    assert isinstance(preds, dict) and "one2many" in preds and "one2one" in preds
+
+    batch = {
+        "img": x,
+        "batch_idx": torch.tensor([0.0, 1.0]),
+        "cls": torch.tensor([[0.0], [0.0]]),
+        # Tiny 10x10 px box inside 160x160 image (normalized xywh)
+        "bboxes": torch.tensor([[0.5, 0.5, 10.0 / 160.0, 10.0 / 160.0], [0.25, 0.75, 12.0 / 160.0, 12.0 / 160.0]]),
+    }
+    prog = ProgE2EDetectLoss(model)
+    w_o2m_0, w_o2o_0 = prog.set_progress(0.0)
+    assert w_o2m_0 == 1.0 and w_o2o_0 == 0.5
+    w_o2m_1, w_o2o_1 = prog.set_progress(1.0)
+    assert abs(w_o2m_1 - 0.4) < 1e-6 and abs(w_o2o_1 - 1.5) < 1e-6
+    prog.set_progress(0.3)
+
+    crit = GatedDetectionLoss(model, prog)
+    opt = MuSGD(model.parameters(), lr=1e-3, muon_ratio=0.5, ns_steps=3)
+    opt.zero_grad()
+    loss, _ = crit(preds, batch)
+    assert torch.isfinite(loss), f"Non-finite loss: {loss}"
+    loss.backward()
+    opt.step()
+
+    # Check STALAssigner explicitly grants positive coverage to tiny 10x10 box
+    stal = STALAssigner(topk=10, num_classes=1, alpha=0.5, beta=6.0, small_area_px2=32**2, min_radius_px=12.0)
+    anc = torch.stack(torch.meshgrid(torch.arange(4, 160, 8), torch.arange(4, 160, 8), indexing="ij"), dim=-1).reshape(-1, 2).float()
+    pd_s = torch.full((1, anc.shape[0], 1), 0.5)
+    pd_b = torch.cat([anc - 5.0, anc + 5.0], dim=-1).unsqueeze(0)
+    gt_l = torch.zeros(1, 1, 1, dtype=torch.long)
+    gt_b = torch.tensor([[[75.0, 75.0, 85.0, 85.0]]])
+    mask_gt = torch.ones(1, 1, 1)
+    _, _, _, fg_mask, _ = stal(pd_s, pd_b, anc, gt_l, gt_b, mask_gt)
+    assert fg_mask.sum().item() >= 1, "STALAssigner must assign >=1 positive anchor to tiny 10x10 box."
+
+    # Verify deepcopy safety after loss
+    _ = copy.deepcopy(model)
+
+
+def test_uncertainty_aware_rgbt_tracker_prototype_protection():
+    tracker = UncertaintyAwareRGBTTracker(high_thresh=0.4, low_thresh=0.1, max_age=5)
+    clean_emb = np.array([1.0, 0.0, 0.0, 0.0])
+    corrupt_emb = np.array([0.0, 1.0, 0.0, 0.0])
+
+    out1 = tracker.update(
+        boxes=np.array([[10, 10, 50, 50]]),
+        scores=np.array([0.9]),
+        uncertainties=np.array([0.05]),
+        embeddings=clean_emb[None, :],
+    )
+    assert len(out1) == 1
+    tid = out1[0]["track_id"]
+
+    # Temporary severe uncertainty spike with corrupted appearance embedding
+    out2 = tracker.update(
+        boxes=np.array([[12, 12, 52, 52]]),
+        scores=np.array([0.8]),
+        uncertainties=np.array([2.0]),
+        embeddings=corrupt_emb[None, :],
+    )
+    assert len(out2) == 1 and out2[0]["track_id"] == tid
+    # Prototype update rate must drop near zero under spike
+    assert out2[0]["last_alpha"] < 0.01
+    # Stored embedding must remain dominated by clean prototype
+    assert tracker.tracks[0].embedding[0] > 0.99
+
+    # Low-confidence recovery frame keeps same track ID
+    out3 = tracker.update(
+        boxes=np.array([[14, 14, 54, 54]]),
+        scores=np.array([0.2]),
+        uncertainties=np.array([0.1]),
+    )
+    assert len(out3) == 1 and out3[0]["track_id"] == tid

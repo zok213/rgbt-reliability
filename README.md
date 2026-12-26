@@ -1,236 +1,194 @@
-# rgbt-track — Dual-Stream RGB-T Object Detection & Tracking (`YOLOv11x-RGBT-Gated-V3`)
+# rgbt-track: Reliability-First Cross-Modal RGB + Thermal Fusion & Tracking
 
-[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-1b4f9c.svg)](https://www.python.org/downloads/)
-[![PyTorch 2.0+](https://img.shields.io/badge/PyTorch-2.0%2B-bf4520.svg)](https://pytorch.org/)
-[![YOLOv11-RGBT](https://img.shields.io/badge/Backbone-YOLOv11--RGBT-3d4f72.svg)](YOLOv11-RGBT/)
-[![Tests](https://img.shields.io/badge/Unit%20Tests-Passing-2e7d32.svg)](tests/test_gated_fusion.py)
-[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-4a6285.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-1b4f9c.svg)](https://www.python.org/)
+[![PyTorch 2.0+](https://img.shields.io/badge/PyTorch-2.0%2B-ee4c2c.svg)](https://pytorch.org/)
+[![Backbone YOLO26-RGBT](https://img.shields.io/badge/Backbone-YOLO11%20%7C%20YOLO26--RGBT-1a2744.svg)](https://github.com/ultralytics/ultralytics)
+[![Unit Tests](https://img.shields.io/badge/Tests-9%2F9%20Passing-0f766e.svg)](tests/)
+[![License AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
 
-> **Abstract.** `rgbt-track` provides a reproducible, dual-stream **RGB + Thermal (RGB-T)** mid-fusion object detection and multi-object tracking codebase built on a customized fork of Ultralytics `YOLOv11-RGBT`. Its core fusion module, `GatedSpatialFusion_V3`, dynamically combines visible and thermal pyramid features (`P3/8`, `P4/16`, `P5/32`) via learnable modality-dropout tokens, a single-pass `Dropout2d` deviation proxy, a zero-initialized `1x1` spatial gating bottleneck, and a global RGB illumination estimator with auxiliary gate supervision (`GatedDetectionLoss`). Every architectural parameter, tensor shape, equation, and hardware profile in this repository is verified directly against source code and live PyTorch execution—with zero fabricated benchmark claims.
+## Abstract
 
----
+`rgbt-track` is a research codebase for **cross-modal RGB + Thermal Infrared (IR) object detection and online tracking** under low visibility, smoke, glare, and weak cross-sensor alignment. Alongside the original dual-stream **`GatedSpatialFusion_V3`** (`YOLOv11-RGBT`) baseline, this release introduces **`GatedSpatialFusion_V4`**, **`yolo26-RGBT-v4`** (`n/s/m/l/x` + `6c` false-color thermal variant), and **`UncertaintyAwareRGBTTracker`**.
+
+Every layer count, parameter count, compute figure, latency measurement, and mathematical equation in this README is verified directly against source code and reproducible scripts in this repository — **no unverified or fabricated training mAP claims are reported**.
 
 ## Table of Contents
 
-- [Motivation & Scope](#motivation--scope)
-- [Quantified Engineering Contributions](#quantified-engineering-contributions)
-- [System Overview & Architecture](#system-overview--architecture)
+- [Motivation & Key Findings](#motivation--key-findings)
+- [Architecture Overview](#architecture-overview)
+- [GatedSpatialFusion V3 vs. V4](#gatedspatialfusion-v3-vs-v4)
+- [YOLO26-Aligned End-to-End RGB-T (`yolo26-RGBT-v4`)](#yolo26-aligned-end-to-end-rgb-t-yolo26-rgbt-v4)
 - [Mathematical Formulation](#mathematical-formulation)
-- [Training & Evaluation Protocol](#training--evaluation-protocol)
-- [Verified Architectural & Hardware Benchmarks](#verified-architectural--hardware-benchmarks)
+- [Uncertainty-Aware Online Tracker](#uncertainty-aware-online-tracker)
+- [Measured Hardware Benchmarks](#measured-hardware-benchmarks)
+- [Controlled Eval-Time Diagnostic (`V3` vs. `V4`)](#controlled-eval-time-diagnostic-v3-vs-v4)
 - [Repository Structure](#repository-structure)
-- [Reproducible Quickstart](#reproducible-quickstart)
-- [Candid Limitations & Future Work](#candid-limitations--future-work)
-- [Citation](#citation)
-- [License](#license)
+- [Quickstart & Verification](#quickstart--verification)
+- [Candid Limitations & Research Roadmap](#candid-limitations--research-roadmap)
+- [Citation & License](#citation--license)
 
----
+## Motivation & Key Findings
 
-## Motivation & Scope
+Standard dual-stream RGB-T detectors concatenate features naively (`Concat`), assuming perfect pixel alignment and equal sensor reliability across the entire frame. In real aerial and low-visibility deployments, three failure modes dominate:
 
-Single-spectrum detectors degrade sharply across extreme illumination shifts: visible-light (`RGB`) sensors lose contrast at night, in glare, or through haze, while thermal infrared (`IR`) sensors lack fine color/texture detail and often exhibit lower native resolution or cross-spectral field-of-view mismatch. Naive concatenation mid-fusion treats both streams symmetrically regardless of scene quality and doubles neck input channels.
+1. **Eval-time uncertainty collapse (`V3` defect):** Single-pass `Dropout2d` deviation proxies collapse to `0.000000` in `model.eval()`, disabling uncertainty modulation during inference.
+2. **Global scalar illumination (`V3` defect):** Collapsing RGB brightness with `AdaptiveAvgPool2d(1)` fails when bright glare/headlights and dark/smoke regions coexist in the same frame.
+3. **Cross-sensor misalignment & false-color channel loss:** Unaligned UAV feeds exhibit spatial parallax/aspect-ratio shifts, and `SilenceChannel(3, 4)` discards 2 of 3 channels on false-color thermal streams.
 
-`rgbt-track` addresses this with **scale-aware gated mid-fusion** (`GatedSpatialFusion_V3`) integrated directly into the `YOLOv11` dual-backbone graph, paired with **illumination-aware auxiliary supervision** (`GatedDetectionLoss`) and **two-stage near-to-far domain adaptation scripts** (`train_near_model_gated.py`, `train_far_model_gated.py`).
+For a full literature-grounded critique against December 2026 arXiv/OpenAlex research, see [docs/RESEARCH_CRITIQUE_2026.md](docs/RESEARCH_CRITIQUE_2026.md).
 
----
+## Architecture Overview
 
-## Quantified Engineering Contributions
+Both `yolo11-RGBT-gated-v3` and `yolo26-RGBT-v4` use dual independent RGB and IR backbones fused at multi-scale pyramid levels (`P3/8`, `P4/16`, `P5/32`) prior to a shared PAN-FPN neck and detection head.
 
-- **Compact, Linear-Complexity Gated Fusion:** The three `GatedSpatialFusion_V3` modules (`L21`–`L23`) add **`3,848,475` parameters (`4.54%` of total)** and yield only **`+751,131` net parameters (`+0.89%`)** and **`+14.50 GFLOPs` (`+4.68%`)** over the same-scale `YOLOv11x` concatenation baseline (`83.93M` params, `309.98 GFLOPs`). Overhead over `GatedSpatialFusion` V1 is exactly **`+4,611` parameters** (learnable modality tokens `E_r`, `E_t` + scalar `alpha_scale` across three scales), scaling as `O(HW * C^2)` rather than quadratic `O((HW)^2 * C)` spatial cross-attention.
-- **Autograd & EMA Serialization Integrity:** Fixed a critical bug in `gate_supervision.py` where overriding `nn.Module.__getattr__` raised `AttributeError: model` before delegating to `super().__getattr__`, and kept `active_gate_weights` gradient-attached during `train()` (detached during `eval()`) with guaranteed cleanup in a `finally` block so `GatedDetectionLoss` backpropagates into the gating network without breaking EMA `deepcopy`.
-- **Correct Dual-Backbone Freezing & Portable CLI Tooling:** Corrected `train_near_model_gated.py` Phase 1 `freeze_layers` from stale MCF indices (`2..43`, which froze `GatedSpatialFusion_V3` P5 and the detection head) to the actual dual backbones (`L01`–`L20`). Removed hardcoded absolute paths across all tracked configs and scripts and added missing-IR-pair filtering at dataset initialization (`YOLOv11-RGBT/ultralytics/data/base.py`).
-- **4-Channel & 6-Channel Visualization & Unit Tests:** Fixed `visualize_gates.py` to supply properly formatted 4-channel RGB+T tensors (resolving the 3-channel `SilenceChannel(3, 4)` crash) and added repeatable unit/integration tests (`tests/test_gated_fusion.py` and `scripts/experiments/verify_gated_v3_final.py`).
+![Dual-stream RGB-T architecture overview](assets/figures/architecture_overview.png)
 
----
+For full layer-by-layer tables and tensor shapes, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## System Overview & Architecture
+## GatedSpatialFusion V3 vs. V4
 
-![YOLOv11x-RGBT-Gated-V3 Dual-Stream Architecture Overview](assets/figures/architecture_overview.png)
+| Capability | `GatedSpatialFusion_V3` (Baseline) | `GatedSpatialFusion_V4` (Recommended) |
+| :--- | :--- | :--- |
+| **Alignment** | None (assumes exact pixel alignment) | Zero-init bounded residual flow (`grid_sample`, `±max_shift_px`) + correspondence reliability blend (`cos_sim + L1`) |
+| **Uncertainty Head** | Single-pass `Dropout2d(0.2)` deviation (`0.0` at `eval()`) | Deterministic spatial aleatoric log-variance (`DWConv3+BN+SiLU+1x1`, **active in `train()` & `eval()`**) |
+| **Illumination Prior** | Global scalar `AdaptiveAvgPool2d(1)` -> `Linear(3→1)` | Dense spatial `[luminance, local_contrast]` map `(B, 1, H, W)` |
+| **Modality Dropout** | Learnable tokens `E_rgb`, `E_ir` | Learnable tokens `E_rgb`, `E_ir` |
+| **Aux Loss (`GatedDetectionLoss`)** | Global gate MSE | Spatial gate MSE + mild variance regularizer + flow TV smoothness (`finally` buffer cleanup) |
 
-At `640x640` input resolution with `nc=1`, `YOLOv11x-RGBT-Gated-V3` comprises **`39` modules (`L00`–`L38`)** and **`84,679,918` total parameters** (`162.24 GMACs` / `324.48 GFLOPs`). Under compound scaling `x: [depth=1.00, width=1.50, max_channels=512]`, both backbones output `768`-channel feature maps at `P3/8`, `P4/16`, and `P5/32`. Note that `SilenceChannel(3, 4)` extracts a single thermal channel (`index 3`) for **both** 4-channel `RGBT` and 6-channel `RGBRGB6C` inputs.
+### Legacy Baseline (`GatedSpatialFusion_V3`)
 
-| Index | Module | `from` | Output Shape (`640x640`) | Parameters | Share | Role |
-|---:|---|---|---|---:|---:|---|
-| `0` | `nn.Identity` | `-1` | `(B, 4, 640, 640)` | `0` | `0.00%` | Input multiplexer (`ch=4` or `6`) |
-| `1..10` | RGB Backbone (`SilenceChannel(0,3)` + `Conv`/`C3k2`) | `0..-1` | `P3: 768x80x80`, `P4: 768x40x40`, `P5: 768x20x20` | `23,505,696` | `27.76%` | Visible feature encoder |
-| `11..20` | IR Backbone (`SilenceChannel(3,4)` + `Conv`/`C3k2`) | `0..-1` | `P3: 768x80x80`, `P4: 768x40x40`, `P5: 768x20x20` | `23,503,968` | `27.76%` | Thermal feature encoder (`1`-ch stem) |
-| `21` | `GatedSpatialFusion_V3(1536, 384)` | `[6, 16]` | `(B, 384, 80, 80)` | `1,479,945` | `1.75%` | `P3/8` fusion + `1x1` projection |
-| `22` | `GatedSpatialFusion_V3(1536, 768)` | `[8, 18]` | `(B, 768, 40, 40)` | `1,184,265` | `1.40%` | `P4/16` fusion (`Identity` proj.) |
-| `23` | `GatedSpatialFusion_V3(1536, 768)` | `[10, 20]` | `(B, 768, 20, 20)` | `1,184,265` | `1.40%` | `P5/32` fusion (`Identity` proj.) |
-| `24..37` | `SPPF` + `C2PSA` + PANet Neck | `-1` | `P3: 384`, `P4: 768`, `P5: 768` | `30,675,072` | `36.22%` | Multi-scale aggregation |
-| `38` | `Detect(nc=1)` | `[31, 34, 37]` | `(B, 5, 8400)` | `3,146,707` | `3.72%` | Anchor-free decoupled head |
-| **Total** | **39 Layers** | — | **`8,400` anchors** | **`84,679,918`** | **`100.00%`** | **`162.24 GMACs` / `324.48 GFLOPs`** |
+![GatedSpatialFusion_V3 module diagram](assets/figures/gated_fusion_v3_block.png)
 
-### Internal Design of `GatedSpatialFusion_V3`
+### Reliability-First Upgrade (`GatedSpatialFusion_V4`)
 
-![GatedSpatialFusion_V3 Internal Computation Graph](assets/figures/gated_fusion_v3_block.png)
+![GatedSpatialFusion_V4 module diagram](assets/figures/gated_fusion_v4_block.png)
 
-Unlike earlier README drafts that referenced cross-attention or 20-sample MC-Dropout, the actual module in [`YOLOv11-RGBT/ultralytics/nn/modules/block.py`](YOLOv11-RGBT/ultralytics/nn/modules/block.py) implements a lightweight **four-stage gating block**:
-1. **Stochastic Modality Dropout (`p_m = 0.3`):** During training, randomly replaces either the RGB or IR feature map (never both) with learnable broadcast tokens (`E_rgb`, `E_ir`).
-2. **Single-Pass `Dropout2d(0.2)` Deviation Proxy:** Replaces expensive 20-sample MC-Dropout with a single perturbation pass producing a per-sample scalar confidence multiplier (reduces to `1.0` in `model.eval()`).
-3. **Zero-Initialized `1x1` Spatial Gate:** Computes two-channel pixel-wise modality logits via `Conv1x1(2C -> C) -> Conv1x1(C -> 2) -> softmax(dim=1)` starting from a neutral `0.5 / 0.5` equilibrium.
-4. **Global RGB Illumination Modulation:** Estimates scalar scene brightness from `GAP(I_rgb)` (`bias = -2.0`, IR-prior init `~0.119`) and modulates the gates using learnable scalar `illum_scale` (init `0.5`).
+## YOLO26-Aligned End-to-End RGB-T (`yolo26-RGBT-v4`)
 
-See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the complete layer-by-layer specification.
+Located in `YOLOv11-RGBT/ultralytics/cfg/models/26/` and `YOLOv11-RGBT/ultralytics/utils/yolo26_components.py`:
 
----
+- **NMS-Free Dual Head (`end2end: True`):** Optional `one2many` + `one2one` heads inside `Detect`; outputs `(B, max_det, 6)` directly at inference without external NMS.
+- **DFL-Free Regression (`reg_max: 1`):** Replaces 16-bin Distribution Focal Loss with direct 4-offset regression (`self.dfl = nn.Identity()`), simplifying quantization and head complexity.
+- **6-Channel False-Color Thermal Variant (`yolo26-RGBT-v4-6c.yaml`):** Uses `SilenceChannel(3, 6)` to preserve all 3 thermal channels.
+- **`STALAssigner`:** Small-Target-Aware Label Assignment guaranteeing relaxed center-radius anchor coverage for tiny aerial objects (`area < 32×32 px²`).
+- **`ProgE2EDetectLoss`:** Progressive Loss Balancing shifting weight from `one2many` (`1.0 → 0.4`) to `one2one` (`0.5 → 1.5`) over training progress.
+- **`MuSGD`:** Hybrid Newton-Schulz orthogonalized momentum (2D/4D kernels) + momentum SGD (1D/bias/norm tensors).
 
 ## Mathematical Formulation
 
-Full derivations and edge cases are documented in [`docs/METHOD_MATH.md`](docs/METHOD_MATH.md).
-
-**1. Modality-Token Dropout (`train` mode only, `p_m = 0.3`):** Given feature maps of shape `(B, C, H, W)` and learnable tokens initialized from `N(0, 0.3^2)`:
+Full derivations and complexity bounds are documented in [docs/METHOD_MATH.md](docs/METHOD_MATH.md). In `GatedSpatialFusion_V4`:
 
 ```math
-\tilde{\mathbf{F}}_r = (1 - \tilde{d}_r)\mathbf{F}_r + \tilde{d}_r\,\mathrm{expand}(\mathbf{E}_r), \qquad
-\tilde{\mathbf{F}}_t = (1 - \tilde{d}_t)\mathbf{F}_t + \tilde{d}_t\,\mathrm{expand}(\mathbf{E}_t).
-```
-
-**2. Single-Pass Uncertainty Deviation Proxy (`n_samples = 1`):**
-
-```math
-u_m = \frac{1}{CHW}\left\|\tilde{\mathbf{F}}_m - \mathrm{Dropout2d}_{0.2}(\tilde{\mathbf{F}}_m)\right\|_1 \in \mathbb{R}^{B}_{\ge 0}, \qquad
-c_m = \frac{1}{1 + u_m + \epsilon}, \quad m \in \{r, t\}, \quad \epsilon = 10^{-6}.
-```
-
-**3. Illumination-Modulated Spatial Gating & Projection:**
-
-```math
-\ell = \sigma\!\left(\mathbf{w}_\ell^\top \mathrm{GAP}(\mathbf{I}_{\mathrm{rgb}}) + b_\ell\right), \qquad
-\mathbf{A} = \mathrm{softmax}\!\left(\mathrm{GateConv}([\tilde{\mathbf{F}}_r \,\|\, \tilde{\mathbf{F}}_t]),\,\mathrm{dim}=1\right),
+\Delta \mathbf{f} = \frac{2 \, s_{\max}}{\max(W, H)} \tanh\!\big(\mathrm{FlowConv}([F_{\mathrm{RGB}}, F_{\mathrm{IR}}])\big), \qquad F_{\mathrm{IR}}^{\mathrm{al}} = \mathrm{grid\_sample}(F_{\mathrm{IR}}, \mathbf{g} + \Delta\mathbf{f})
 ```
 
 ```math
-\tilde{g}_r = \mathbf{A}_{:,0:1} \odot c_r \odot \ell, \qquad
-\tilde{g}_t = \mathbf{A}_{:,1:2} \odot c_t \odot \left(1 - \ell \cdot \alpha_{\mathrm{scale}}\right), \qquad
-g_m = \frac{\tilde{g}_m}{\tilde{g}_r + \tilde{g}_t + \epsilon},
+R = \sigma\!\Big(\mathrm{RelConv}\big([\cos(F_{\mathrm{RGB}}, F_{\mathrm{IR}}^{\mathrm{al}}),\; \|F_{\mathrm{RGB}} - F_{\mathrm{IR}}^{\mathrm{al}}\|_{1}]\big)\Big), \qquad F_{\mathrm{IR}}^{\mathrm{eff}} = R \odot F_{\mathrm{IR}}^{\mathrm{al}} + (1 - R) \odot F_{\mathrm{IR}}
 ```
 
 ```math
-\mathbf{F}_{\mathrm{fused}} = \mathcal{P}\!\left(g_r \odot \tilde{\mathbf{F}}_r + g_t \odot \tilde{\mathbf{F}}_t\right).
-```
-
-**4. Auxiliary Illumination-Aware Gate Supervision (`GatedDetectionLoss`):** With global batch RGB mean intensity $\bar{I} \in [0, 1]$ and $L = 3$ fusion scales:
-
-```math
-\hat{\tau}_r = \mathrm{clip}(\bar{I}, 0.05, 0.90), \qquad
-\hat{\tau}_t = \mathrm{clip}(1.0 - 0.5\bar{I}, 0.50, 1.00), \qquad
-\tau_m = \frac{\hat{\tau}_m}{\hat{\tau}_r + \hat{\tau}_t + \epsilon},
+v_m = \mathrm{softplus}\!\big(\mathrm{clamp}(\log \hat{\sigma}_m^2, -4, 4)\big), \qquad c_m = \exp\!\big(-|\alpha_m| \, v_m\big), \quad m \in \{\mathrm{RGB}, \mathrm{IR}\}
 ```
 
 ```math
-\mathcal{L}_{\mathrm{total}} = \mathcal{L}_{\mathrm{det}} + \lambda_{\mathrm{gate}} \sum_{l=1}^{L}\left(\|\bar{g}_{l,r} - \tau_r\|_2^2 + \|\bar{g}_{l,t} - \tau_t\|_2^2\right), \qquad \lambda_{\mathrm{gate}} = 0.05.
+w_{\mathrm{RGB}} = g_0 \cdot c_{\mathrm{RGB}} \cdot I(x,y), \qquad w_{\mathrm{IR}} = g_1 \cdot c_{\mathrm{IR}} \cdot \big(1 - s \cdot I(x,y)\big) \cdot (0.5 + 0.5 R), \qquad \hat{w}_m = \frac{w_m}{w_{\mathrm{RGB}} + w_{\mathrm{IR}} + \varepsilon}
 ```
 
----
+## Uncertainty-Aware Online Tracker
 
-## Training & Evaluation Protocol
+[rgbt_tracker.py](rgbt_tracker.py) provides `UncertaintyAwareRGBTTracker` (pure NumPy, optional SciPy Hungarian assignment), coupling detector-emitted uncertainty into online association:
 
-- **Stage 1 — Near-View Warmup (`train_near_model_gated.py`, Phase 1):** Freezes dual backbones (`layers 1..20`) and warms up `GatedSpatialFusion_V3` (`L21`–`L23`) plus the neck and detection head (`L24`–`L38`) with `AdamW` (`lr0=1e-3`, `20` epochs, `batch=16`, `warmup_epochs=1`, gradient clip `max_norm=10.0`).
-- **Stage 2 — Near-View Full Fine-Tuning (`train_near_model_gated.py`, Phase 2):** Unfreezes all `39` layers and fine-tunes with `SGD` (`lr0=5e-4`, cosine `lrf=0.01`, `50` epochs, `mosaic=1.0`, `mixup=0.15`, `copy_paste=0.1`, `scale=0.7`, `close_mosaic=10`).
-- **Stage 3 — Far-View Domain Adaptation (`train_far_model_gated.py`):** Transfers from near-view `best.pt` (falling back to FLIR RGB-T weights when absent) and adapts end-to-end with `SGD` (`lr0=5e-3`, cosine `lrf=0.01`, `30` epochs, AMP enabled).
-- **Dataset YAML Format:** Portable relative configs live in `configs/data_kust4k.yaml`, `configs/data_vtmot.yaml`, `datasets/vtmot_near/near_view_clean.yaml`, and `datasets/vtmot_far/far_view_clean.yaml`. All scripts resolve paths relative to `Path(__file__).resolve()` or `RGBT_PROJECT_ROOT`.
+- **Constant-velocity Kalman filter** with measurement noise scaled by `R = R_base * (1 + unc_r_scale * u)`.
+- **Two-stage association:** High-confidence IoU + cosine appearance matching, followed by low-confidence IoU recovery.
+- **Prototype protection:** Appearance EMA attenuates exponentially under uncertainty spikes (`alpha = alpha_0 * exp(-beta * u)`), preventing smoke/glare frames from corrupting track identity embeddings.
 
----
+## Measured Hardware Benchmarks
 
-## Verified Architectural & Hardware Benchmarks
+Profiled directly on **`NVIDIA GeForce MX550`**, `640×640`, `batch=1`, `nc=1`, `FP32` (random-weight forward pass; no fabricated accuracy metrics):
 
-All numbers below were **directly measured** via PyTorch `2.5.1+cu121` and `thop` at `640x640`, `batch=1`, `nc=1`, `ch=4`, **FP32** on an **`NVIDIA GeForce MX550`** laptop GPU (`3` warmup + `8` synchronized timed iterations). Full-dataset `VT-MOT` / `KUST4K` `mAP` evaluations are **not reported here** because raw external datasets and trained checkpoints are not bundled in this repository.
+| Model Variant | Ch | End-to-End | `reg_max` | Total Params | Fusion Params (%) | GMACs | GFLOPs | CPU (ms) | GPU (ms) | Peak VRAM (MB) |
+| :--- | :---: | :---: | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `yolo11n-RGBT-midfusion` | 4 | No | 16 | 3,795,091 | 0 (0.00%) | 4.75 | 9.50 | 142.97 | 16.29 | 65.1 |
+| `yolo11x-RGBT-gated-v3` | 4 | No | 16 | 84,679,918 | 3,848,475 (4.54%) | 162.24 | 324.48 | 2,168.37 | 214.18 | 541.5 |
+| `yolo26n-RGBT-v4` | 4 | Yes | 1 | 4,092,843 | 331,021 (8.09%) | 4.91 | 9.82 | 380.62 | 86.97 | 66.0 |
+| `yolo26s-RGBT-v4` | 4 | Yes | 1 | 16,234,155 | 1,268,109 (7.81%) | 19.09 | 38.19 | 569.39 | 50.38 | 145.0 |
+| `yolo26m-RGBT-v4` | 4 | Yes | 1 | 34,301,611 | 2,573,965 (7.50%) | 64.21 | 128.42 | 2,381.59 | 113.37 | 285.4 |
+| `yolo26x-RGBT-v4` | 4 | Yes | 1 | 94,413,483 | 5,728,653 (6.07%) | 176.46 | 352.93 | 3,733.38 | 278.45 | 585.5 |
+| `yolo26n-RGBT-v4-6c` | 6 | Yes | 1 | 4,093,131 | 331,021 (8.09%) | 4.94 | 9.87 | 284.05 | 45.62 | 67.8 |
 
-| Model Variant | Total Params | Fusion Params | GMACs | GFLOPs (`2x`) | Latency (FP32 ms) | Peak VRAM (MB) |
-|---|---:|---:|---:|---:|---:|---:|
-| `yolo11n-RGBT-midfusion` (Concat) | `3,795,091` | `0` | `4.75` | `9.50` | `246.35` | `65.1` |
-| `yolo11n-RGBT-gated` (V1) | `3,743,787` | `207,000` | `4.93` | `9.87` | `269.49` | `75.6` |
-| `yolo11x-RGBT-midfusion` (Concat) | `83,928,787` | `0` | `154.99` | `309.98` | `3,369.68` | `573.5` |
-| `yolo11x-RGBT-gated` (V1) | `84,675,307` | `3,843,864` | `162.24` | `324.48` | `3,580.45` | `557.8` |
-| **`yolo11x-RGBT-gated-v3` (V3)** | **`84,679,918`** | **`3,848,475`** | **`162.24`** | **`324.48`** | **`3,641.96`** | **`889.4`** |
+![Measured YOLO11 vs YOLO26-RGBT-V4 complexity and V3 vs V4 eval-time diagnostic](assets/figures/model_complexity_and_gating.png)
 
-![Verified Parameter Footprint and Analytical Gating Curves](assets/figures/model_complexity_and_gating.png)
+## Controlled Eval-Time Diagnostic (`V3` vs. `V4`)
 
-> *Note on Hardware Context:* The latency figures above reflect an entry-level `2 GB` `NVIDIA GeForce MX550` mobile GPU running unoptimized eager FP32 PyTorch—not TensorRT or a datacenter GPU (`RTX 4090` / `A100`). They are intended strictly for **apples-to-apples architectural overhead comparison** (`+61.51 ms` / `+1.7%` V3 vs. V1, `+272.28 ms` / `+8.1%` V3 vs. Concat).
+Zero-init `model.eval()` comparison on a composite half-night (left) / half-day (right) EO-IR test frame:
 
----
+| Metric (`model.eval()`) | `GatedSpatialFusion_V3` | `GatedSpatialFusion_V4` |
+| :--- | :---: | :---: |
+| Night Left RGB Gate | `0.1131` | `0.2391` |
+| Day Right RGB Gate | `0.1131` | `0.5005` |
+| Spatial Contrast (`\|Right − Left\|`) | `0.0000` | **`0.2614`** |
+| Eval-Time Uncertainty Mean | `0.000000` (inactive) | **`0.3133`** (active) |
+
+*(Note: At zero-initialization before training, V4's spatial uncertainty head starts uniform at `softplus(-1.0) ≈ 0.3133` and learns scene-adaptive spatial variance during training via `GatedDetectionLoss`.)*
 
 ## Repository Structure
 
 ```text
 rgbt-track/
-├── assets/figures/                   # Publication-grade architecture & benchmark PNGs
-├── configs/                          # Portable dataset YAMLs (KUST4K, VT-MOT)
-├── datasets/                         # Clean split YAMLs (near/far view; images ignored)
+├── assets/figures/
+│   ├── architecture_overview.png
+│   ├── gated_fusion_v3_block.png
+│   ├── gated_fusion_v4_block.png
+│   └── model_complexity_and_gating.png
 ├── docs/
-│   ├── ARCHITECTURE.md               # Verified layer-by-layer spec & tensor shapes
-│   └── METHOD_MATH.md                # Exact equations & O(.) complexity analysis
-├── scripts/
-│   ├── dataset_utils/                # Conversion, pair audit & split utilities
-│   ├── experiments/                  # Verification suite & Kaggle far-view template
-│   └── training_archive/             # Legacy ablation training scripts
+│   ├── ARCHITECTURE.md
+│   ├── METHOD_MATH.md
+│   └── RESEARCH_CRITIQUE_2026.md
 ├── tests/
-│   └── test_gated_fusion.py          # Pytest suite (UQ proxy, gating, loss, deepcopy)
-├── YOLOv11-RGBT/                     # Modified Ultralytics fork (GatedSpatialFusion V1/V3)
-├── gate_supervision.py               # GatedDetectionLoss (illumination-aware aux loss)
-├── mcf_utils.py                      # MCFTrainer & bbox_decode device patch
-├── train_near_model_gated.py         # Two-phase near-view training CLI
-├── train_far_model_gated.py          # Far-view domain adaptation training CLI
-├── visualize_gates.py                # Per-scale RGB/IR gate weight visualizer
-├── LICENSE                           # GNU AGPL-3.0 (aligned with Ultralytics fork)
-└── README.md
+│   ├── test_gated_fusion.py
+│   └── test_yolo26_rgbt_v4.py
+├── YOLOv11-RGBT/ultralytics/
+│   ├── cfg/models/11-RGBT/              # Legacy YOLOv11-RGBT configs (V1/V3/midfusion)
+│   ├── cfg/models/26/                   # YOLO26-RGBT-V4 configs (4ch & 6ch)
+│   ├── nn/modules/block.py              # GatedSpatialFusion V1, V3, and V4
+│   ├── nn/modules/head.py               # Detect with optional reg_max & end2end
+│   └── utils/yolo26_components.py       # STALAssigner, ProgE2EDetectLoss, MuSGD
+├── gate_supervision.py                  # GatedDetectionLoss (V3 & V4 compatible)
+├── rgbt_tracker.py                      # UncertaintyAwareRGBTTracker
+├── train_near_model_gated.py            # Portable near-view training script
+├── train_far_model_gated.py             # Portable far-view training script
+├── visualize_gates.py                   # CLI gate visualization utility
+└── LICENSE                              # GNU AGPL-3.0
 ```
 
----
-
-## Reproducible Quickstart
+## Quickstart & Verification
 
 ```bash
-# 1. Clone repository
-git clone https://github.com/zok213/rgbt-track.git
-cd rgbt-track
+# Run full unit & integration test suite (V3, V4, YOLO26-RGBT-V4 4ch/6c, STAL, ProgLoss, MuSGD, Tracker)
+pytest -p no:cacheprovider tests/ -v
 
-# 2. Install dependencies (editable fork recommended)
-pip install -r YOLOv11-RGBT/requirements.txt
-pip install -e YOLOv11-RGBT --no-deps
-
-# 3. Run automated unit & integration tests (no external dataset required)
-pytest tests/test_gated_fusion.py -v
+# Run standalone V3 verification checks
 python scripts/experiments/verify_gated_v3_final.py
 
-# 4. Visualize per-scale gate weights (synthetic dark test or paired images)
-python visualize_gates.py --brightness 0.1 --output gate_viz_dark.png
-python visualize_gates.py --rgb path/to/rgb.jpg --ir path/to/ir.png --output gate_viz_pair.png
-
-# 5. Train near-view (Phase 1 warmup + Phase 2 fine-tune) & far-view adaptation
-python train_near_model_gated.py --data datasets/vtmot_near/near_view_clean.yaml --device 0 --cache disk
-python train_far_model_gated.py --data datasets/vtmot_far/far_view_clean.yaml --device 0 --cache disk --batch 16
+# Visualize illumination gating response
+python visualize_gates.py --brightness 0.1 --output gate_viz.png
 ```
 
----
+## Candid Limitations & Research Roadmap
 
-## Candid Limitations & Future Work
+- **No trained mAP/HOTA checkpoints included yet:** This repository provides verified architectures, unit tests, hardware complexity profiling, and controlled eval diagnostics. Multi-seed training & ablation results on public aligned and weakly aligned benchmarks (`LLVIP`, `FLIR-Aligned`, `RGBT-Tiny`, `VT-MOT`, `UAVTrack-110k`) are left for dedicated multi-GPU runs.
+- **Residual flow scope:** `GatedSpatialFusion_V4` compensates bounded local shifts (`±max_shift_px`) in feature space; large cross-sensor FoV/aspect-ratio mismatches still require upstream geometric calibration or registration.
+- **Edge export:** TensorRT/ONNX FP16 and INT8 quantization benchmarks for `yolo26n-RGBT-v4` (`end2end=True, reg_max=1`) remain planned work.
 
-1. **Inference-Time Uncertainty Proxy Collapse:** Because `estimate_uncertainty` uses `nn.Dropout2d(p=0.2)` directly, `model.eval()` disables dropout and yields `u_m = 0` (`c_m ≈ 1.0`). Replacing it with a deterministic spatial reliability head or learned heteroscedastic variance branch is a high-priority improvement.
-2. **Unused Thermal Channels under `RGBRGB6C`:** `SilenceChannel(3, 4)` selects only channel index `3`, discarding channels `4`–`5` when 3-channel false-color or replicated thermal images are loaded. Expanding the IR stem to `3` channels when false-color Ironbow palettes carry encoded intensity gradients could preserve additional signal.
-3. **Initialization Sensitivity of `illum_estimator`:** Because `weight ~ N(0, 0.01^2)` and `bias = -2.0`, an untrained `GatedSpatialFusion_V3` module starts slightly IR-biased (`RGB=0.112`, `IR=0.888`) and can exhibit flat or slightly inverted luminance response until `GatedDetectionLoss` trains positive luminance weights.
-4. **Cross-Spectral Spatial Misalignment:** Uncalibrated UAV EO/IR rigs routinely exhibit aspect-ratio differences (`16:9` vs. `5:4`), zoom/FoV mismatch, and ~1-second temporal skew between separate H.264 streams. Adding explicit homography registration or deformable cross-modal alignment prior to `GatedSpatialFusion_V3` is essential before field deployment.
-5. **External Benchmark Evaluation:** Full-epoch `VT-MOT` and `KUST4K` detection/tracking evaluations (`mAP@50`, `mAP@50:95`, `MOTA`, `IDF1`, `HOTA`) and ablation studies comparing Concat vs. V1 vs. V3 remain to be executed on datacenter GPUs and logged with reproducible CSV artifacts.
-
----
-
-## Citation
-
-If you use `rgbt-track` or `GatedSpatialFusion_V3` in your research, please cite:
+## Citation & License
 
 ```bibtex
 @software{rgbt_track_2026,
-  author       = {zok213},
-  title        = {rgbt-track: Dual-Stream RGB-T Object Detection with GatedSpatialFusion\_V3},
-  year         = {2026},
-  url          = {https://github.com/zok213/rgbt-track},
-  license      = {AGPL-3.0}
+  title  = {rgbt-track: Reliability-First Cross-Modal RGB+Thermal Fusion and End-to-End Tracking},
+  author = {zok213},
+  year   = {2026},
+  url    = {https://github.com/zok213/rgbt-track}
 }
 ```
 
----
-
-## License
-
-This repository is distributed under the **GNU Affero General Public License v3.0 (`AGPL-3.0`)** — see [`LICENSE`](LICENSE) — matching the bundled Ultralytics `YOLOv11-RGBT` fork (`YOLOv11-RGBT/LICENSE`).
+Released under the **GNU Affero General Public License v3.0 (AGPL-3.0)** — see [LICENSE](LICENSE).

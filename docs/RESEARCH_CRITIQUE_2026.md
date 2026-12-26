@@ -1,0 +1,61 @@
+# 2026 Research Critique & Upgrade Rationale (`rgbt-track`)
+
+**Date:** December 2026  
+**Scope:** Critical technical audit of `rgbt-track` (`GatedSpatialFusion_V3` on `YOLOv11-RGBT`) against the December 2026 RGB-T detection/tracking and `Ultralytics YOLO26` literature, documenting the implemented **V4 + `yolo26-RGBT-v4`** upgrade and remaining requirements for peer-reviewed publication.
+
+---
+
+## 1. Honest Expert Verdict: Is `rgbt-track` Good or Bad Right Now?
+
+| Dimension | Verdict (Pre-Upgrade `V3`) | Verdict (Post-Upgrade `V4 + YOLO26-RGBT`) |
+| :--- | :--- | :--- |
+| **Core Intuition (Reliability-Weighted Fusion)** | **Good.** Adaptive RGB/IR gating with modality dropout addresses the real failure mode of naive concatenation in smoke/night scenes. | **Strong.** Aligns directly with 2025–2026 *"seek/align-and-measure-reliability-before-fusion"* consensus. |
+| **Uncertainty Estimation (`V3` flaw)** | **Weak / Broken at inference.** Single-pass `Dropout2d(0.2)` deviation collapses to `0.000000` in `model.eval()`, so confidence is constant `1.0` at test time. | **Fixed.** Deterministic spatial aleatoric log-variance heads (`unc_rgb`, `unc_ir`) emit active `(B, 1, H, W)` variance maps in both `train()` and `eval()`. |
+| **Spatial Illumination (`V3` flaw)** | **Weak.** `AdaptiveAvgPool2d(1)` collapses the entire frame into one global scalar, failing when headlights/glare and dark/smoke regions co-occur. | **Fixed.** Dense spatial `[luminance, local_contrast]` map `(B, 1, H, W)` modulates RGB/IR gates per pixel. |
+| **Misalignment Handling (`V3` flaw)** | **Absent.** Assumes strict pixel alignment; fails on real dual-sensor UAV feeds with parallax, aspect-ratio, and temporal skew. | **Addressed at feature level.** Zero-init bounded residual flow (`grid_sample`) gated by cross-spectral correspondence reliability (`cos_sim + L1_diff`). |
+| **Detector Backbone & Head** | **Dated (`YOLOv11`, `DFL`, `NMS`).** Inherits DFL quantization overhead and NMS latency/suppression drops. | **Modernized (`YOLO26`-aligned).** Dual-head `end2end=True` (`one2many` + NMS-free `one2one`), DFL-free (`reg_max=1`), `STALAssigner`, `ProgE2EDetectLoss`, `MuSGD`. |
+| **False-Color Thermal Channels** | **Information loss.** `SilenceChannel(3, 4)` drops 2 of 3 channels on 6-channel false-color thermal inputs. | **Fixed option.** `yolo26-RGBT-v4-6c.yaml` uses `SilenceChannel(3, 6)` to preserve all 3 thermal channels. |
+| **Tracking Pipeline** | **Unintegrated.** Detector scripts only; no uncertainty-aware tracker. | **Added.** `rgbt_tracker.py` (`UncertaintyAwareRGBTTracker`) scales Kalman `R` and attenuates appearance EMA under uncertainty spikes. |
+| **Empirical Evidence** | **Incomplete.** No multi-seed trained checkpoints, mAP, HOTA, or IDF1 logs exist in-repo. | **Honestly bounded.** Code, tests, hardware profiling, and controlled eval diagnostics are verified; full multi-GPU training on public benchmarks remains required for a paper. |
+
+---
+
+## 2. Verified 2023–2026 Literature Grounding
+
+> **Terms Notice:** Bibliographic metadata retrieved via the [arXiv API](https://info.arxiv.org/help/api/index.html) and [OpenAlex](https://help.openalex.org/). Check individual paper licenses for reuse restrictions.
+
+### A. `YOLO26` & End-to-End Real-Time Tracking
+- **Ultralytics Tracker (`arXiv:2612.14102v2`, Dec 2026):** Jocher et al., *"Ultralytics Tracker: Online Multi-Object Tracking with Detector-Native Appearance and Motion Uncertainty"* — [PDF](https://arxiv.org/pdf/2612.14102v2). Directly motivates coupling detector-native uncertainty into online tracking (`rgbt_tracker.py`).
+- **YOLO26-RD (`arXiv:2608.15713v2`, Aug 2026):** Youwai et al., *"YOLO26-RD: An End-to-End Road Damage Detection Network With Learnable Contrast Enhancement and Edge-Guided Downsampling"* — [PDF](https://arxiv.org/pdf/2608.15713v2). Confirms strong gains from learnable per-image contrast priors and end-to-end YOLO26 heads.
+- **Cross-Generation Small-Object Study (`arXiv:2608.23636v2`, Aug 2026):** Sapkota & Karkee, *"Optimizing YOLO27, YOLO26, YOLO11, and YOLOv8 for Fine-Grained Small-Object Detection and Segmentation in Complex Orchard Environments"* — [PDF](https://arxiv.org/pdf/2608.23636v2). Shows `YOLO26s` matches `YOLO11s` accuracy with fewer parameters/FLOPs, highlighting why scaling to `x` is often counterproductive on small targets.
+- **Adenovirus YOLO26 (`arXiv:2607.17799v2`, Jul 2026):** Rukundo, *"Toward Optimal Adenovirus Detection Using YOLO26"* — [PDF](https://arxiv.org/pdf/2607.17799v2). Evaluates `STAL`, `MuSGD`, and `P2` additions with `YOLO26`.
+
+### B. Misaligned RGB-T / Visible-Infrared UAV Detection & Tracking
+- **LER-YOLO (`arXiv:2605.20667v1`, May 2026):** Hou et al., *"LER-YOLO: Reliability-Aware Expert Routing for Misaligned RGB-Infrared UAV Detection"* — [PDF](https://arxiv.org/pdf/2605.20667v1). Demonstrates spatial reliability maps + adaptive routing outperform naive capacity scaling on misaligned UAV pairs (`89.7±0.2% AP50` on MBU).
+- **HyperUAV (`arXiv:2611.40232v1`, Nov 2026):** Liang et al., *"HyperUAV: Local Hypergraph Correspondence for Weakly Aligned RGBT Object Detection in UAV Imagery"* — [PDF](https://arxiv.org/pdf/2611.40232v1). Models local candidate sets rather than brittle isolated pixel matches.
+- **MQCODet (`arXiv:2611.28850v2`, Nov 2026):** Li et al., *"MQCODet: Modality Quality-Guided Collaborative Optimization for UAV-Based RGB-T Tiny Pedestrian Detection"* — [PDF](https://arxiv.org/pdf/2611.28850v2). Extends modality quality priors into localization supervision.
+- **UAVTrack-110k (`arXiv:2612.20001v1`, Dec 2026):** Hu et al., *"UAVTrack-110k: A Benchmark and Alignment-Tolerant Framework for Misaligned RGB-T Anti-UAV Tracking"* — [PDF](https://arxiv.org/pdf/2612.20001v1). Explicitly preserves native sensor mismatch and evaluates in native output domains.
+- **Phy-Adapter (`arXiv:2612.28114v1`, Dec 2026):** Meng et al., *"Not All Features Need Fusion: Rethinking Physical Complementarity in RGB-T Object Detection"* — [PDF](https://arxiv.org/pdf/2612.28114v1). Uses illumination as a spatial reliability prior for reflectance vs. thermal emissivity cues.
+- **CGA (`arXiv:2612.26086v1`, Dec 2026):** Luo et al., *"Conditional Generative Alignment for Non-Aligned RGB-T Tracking"* — [PDF](https://arxiv.org/pdf/2612.26086v1).
+- **AnyVIA (`arXiv:2612.29882v1`, Dec 2026, ICLR 2027):** Yao et al., *"AnyVIA: A Universal Visible-Infrared Adapter for UAV Perception"* — [PDF](https://arxiv.org/pdf/2612.29882v1).
+- **LACE (`arXiv:2612.16403v1`, Dec 2026, AAAI 2027):** Guo et al., *"Lattice-Aware Evidence Fusion for Robust Event-Based Visible-Infrared Perception"* — [PDF](https://arxiv.org/pdf/2612.16403v1).
+- **UMFNet (`arXiv:2612.00898v1`, Dec 2026):** Wang et al., *"Uncertainty-Aware Modality Fusion for Unaligned RGB-T Salient Object Detection"* — [PDF](https://arxiv.org/pdf/2612.00898v1).
+- **AVID (`arXiv:2610.40949v1`, Oct 2026):** Raghavan et al., *"AVID: A Weakly Aligned RGB-Infrared Dataset and Perturbation Benchmark for Tiny Aerial Targets"* — [PDF](https://arxiv.org/pdf/2610.40949v1).
+- **SE-RFR (`arXiv:2612.33794v1`, Dec 2026):** Shi et al., *"Thermal Infrared and Visible Image Registration via Structural Evidence-Guided Residual Field Reconstruction"* — [PDF](https://arxiv.org/pdf/2612.33794v1).
+- **Seek Before Fusion / ATR (`arXiv:2612.28143v2`, Dec 2026, AAAI 2027):** Wang et al., *"Seek Before Fusion: Adaptive Thermal Retrieval for Unaligned RGB-T Salient Object Detection"* — [PDF](https://arxiv.org/pdf/2612.28143v2).
+
+### C. Foundational OpenAlex High-Citation RGB-T References
+- **ICAFusion** (*Pattern Recognition*, 2023, 839 citations): https://doi.org/10.1016/j.patcog.2023.109913
+- **C²Former** (*IEEE TGRS*, 2024, 458 citations): https://doi.org/10.1109/tgrs.2024.3376819
+- **Infrared & Visible Image Fusion Survey** (*IEEE TPAMI*, 2024, 382 citations): https://doi.org/10.1109/tpami.2024.3521416
+- **Task-driven Image Fusion with Learnable Fusion Loss** (*CVPR*, 2025, 161 citations): https://doi.org/10.1109/cvpr52734.2025.00699
+- **Visible-Thermal Tiny Object Detection (RGBT-Tiny)** (*IEEE TPAMI*, 2025, 159 citations): https://doi.org/10.1109/tpami.2025.3544621
+
+---
+
+## 3. What Remains to Make This a Publishable Paper
+
+1. **Multi-Seed Controlled Training & Ablation:** Train `n`/`s` (not just `x`!) across `≥3` random seeds on public aligned + weakly aligned benchmarks (e.g., `LLVIP`, `FLIR-Aligned`, `RGBT-Tiny`, or `M3FD`) comparing: Concat baseline vs. `V3` vs. `V4 (no align)` vs. `V4 (full)` vs. `yolo26-RGBT-v4 (STAL+ProgLoss+MuSGD)`.
+2. **Real Tracking Evaluation:** Report `HOTA`, `IDF1`, `MOTA`, and `IDSW` comparing `ByteTrack` / `BoT-SORT` vs. `UncertaintyAwareRGBTTracker` on `VT-MOT` or `Anti-UAV` / `UAVTrack-110k`.
+3. **Edge Deployment Validation:** Export `yolo26n-RGBT-v4` (`end2end=True, reg_max=1`) to ONNX/TensorRT FP16/INT8 and verify latency & INT8 accuracy drop vs. DFL-based `YOLOv11`.
+4. **Cross-Dataset Domain Shift:** Evaluate zero-shot robustness under synthetic modality dropouts and pixel misalignments (`±4 px`, `±8 px`, `±16 px`).

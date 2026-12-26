@@ -43,3 +43,18 @@ This document describes the **verified architecture** implemented in [`YOLOv11-R
 - **`MCFTrainer` (`train_near_model_gated.py`, `train_far_model_gated.py`):** Enables `export_gates = True` on all `GatedSpatialFusion_V3` layers, applies gradient clipping (`max_norm = 10.0`), patches `v8DetectionLoss.bbox_decode` for device safety, and clears `active_gate_weights` at epoch boundaries.
 - **`GatedDetectionLoss` (`gate_supervision.py`):** Wraps `v8DetectionLoss` with an illumination-guided MSE penalty (`lambda_gate = 0.05`) on spatial-mean gate weights and clears `active_gate_weights` in a `finally` block so EMA `deepcopy` never retains autograd graphs.
 - **Pair Integrity Filter (`YOLOv11-RGBT/ultralytics/data/base.py`):** Filters out visible images lacking matching thermal pairs at dataset initialization before label caching.
+
+
+---
+
+## Upgrade: `GatedSpatialFusion_V4` & `YOLO26-RGBT-V4` (2026)
+
+Model configs:
+- `YOLOv11-RGBT/ultralytics/cfg/models/26/yolo26-RGBT-v4.yaml` (`ch: 4`, `end2end: True`, `reg_max: 1`)
+- `YOLOv11-RGBT/ultralytics/cfg/models/26/yolo26-RGBT-v4-6c.yaml` (`ch: 6`, `SilenceChannel(3, 6)`, `end2end: True`, `reg_max: 1`)
+
+### Key Structural Differences vs. `yolo11x-RGBT-gated-v3`
+- Adds `SPPF` + `C2PSA` at the end of both RGB and IR backbones (`L11–L12` and `L23–L24`).
+- Replaces `GatedSpatialFusion_V3` with `GatedSpatialFusion_V4` at `P3/8` (`L25`), `P4/16` (`L26`), and `P5/32` (`L27`).
+- Configures `Detect` (`L40`) with `end2end=True` (dual `one2many` / `one2one` heads for NMS-free inference) and `reg_max=1` (DFL-free direct LTRB regression).
+- Pairs with `STALAssigner`, `ProgE2EDetectLoss`, and `MuSGD` in `YOLOv11-RGBT/ultralytics/utils/yolo26_components.py`, and `UncertaintyAwareRGBTTracker` in `rgbt_tracker.py`.
