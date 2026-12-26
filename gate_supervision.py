@@ -10,7 +10,11 @@ class GatedDetectionLoss(nn.Module):
     and GatedSpatialFusion_V4 layers:
 
     1. Illumination-aware gate supervision (spatial for V4, global mean for V3).
-    2. Mild uncertainty regularization (prevents variance collapse/explosion).
+    2. Calibrated heteroscedastic & modality-dropout uncertainty loss:
+       - Dropped modality streams (active_drop_mask == 1) are supervised toward
+         high log-variance (+2.0).
+       - Active modality streams (active_drop_mask == 0) combine a mild
+         heteroscedastic residual consistency term with an L2 prior toward -1.0.
     3. Flow total-variation smoothness regularization (when residual flow is active).
     4. Graph safety: always clears active_* buffers in ``finally`` so EMA
        ``deepcopy`` never retains computation graphs.
@@ -21,7 +25,7 @@ class GatedDetectionLoss(nn.Module):
         model,
         original_loss,
         gate_loss_weight: float = 0.05,
-        unc_reg_weight: float = 0.005,
+        unc_reg_weight: float = 0.01,
         flow_tv_weight: float = 0.01,
     ):
         super().__init__()
@@ -60,6 +64,32 @@ class GatedDetectionLoss(nn.Module):
         dx = (flow[:, :, :, 1:] - flow[:, :, :, :-1]).abs().mean()
         dy = (flow[:, :, 1:, :] - flow[:, :, :-1, :]).abs().mean()
         return dx + dy
+
+    def _calibrated_unc_loss(self, m, gw, lv, dm, dtype) -> torch.Tensor:
+        B, _, H, W = lv.shape
+        device = lv.device
+        lv_f = lv.float()
+        # Local spatial deviation proxy (detached) reflecting local gate disagreement
+        if gw is not None:
+            g_local = F.avg_pool2d(gw.detach().float(), kernel_size=3, stride=1, padding=1)
+            res_sq = (gw.detach().float() - g_local).pow(2)
+        else:
+            res_sq = torch.zeros_like(lv_f)
+
+        drop_m = (
+            dm.to(device=device, dtype=torch.float32).view(B, 2, 1, 1).expand(B, 2, H, W)
+            if dm is not None
+            else torch.zeros_like(lv_f)
+        )
+        active_m = 1.0 - drop_m
+
+        # Dropped modalities -> high uncertainty (+2.0)
+        l_drop = ((lv_f - 2.0).pow(2) * drop_m).sum() / drop_m.sum().clamp(min=1.0)
+        # Active modalities -> heteroscedastic consistency + mild prior toward -1.0
+        hetero = 0.5 * (torch.exp(-lv_f) * res_sq + lv_f)
+        prior = (lv_f + 1.0).pow(2)
+        l_active = ((hetero + 0.1 * prior) * active_m).sum() / active_m.sum().clamp(min=1.0)
+        return (l_drop + l_active).to(dtype=dtype)
 
     def __call__(self, preds, batch):
         loss, loss_items = self.original_loss(preds, batch)
@@ -105,10 +135,14 @@ class GatedDetectionLoss(nn.Module):
                         gate_loss = gate_loss + (l_rgb + l_ir)
                     count += 1
 
-                um = getattr(m, "active_unc_maps", None)
-                if um is not None:
-                    # Mild prior pulling variance toward a well-behaved moderate range
-                    unc_loss = unc_loss + (um.to(dtype=loss.dtype).mean() - 0.3).pow(2)
+                lv = getattr(m, "active_log_vars", None)
+                if lv is not None:
+                    dm = getattr(m, "active_drop_mask", None)
+                    unc_loss = unc_loss + self._calibrated_unc_loss(m, gw, lv, dm, loss.dtype)
+                else:
+                    um = getattr(m, "active_unc_maps", None)
+                    if um is not None:
+                        unc_loss = unc_loss + (um.to(dtype=loss.dtype).mean() - 0.3).pow(2)
 
                 fl = getattr(m, "active_flow", None)
                 if fl is not None:
@@ -117,12 +151,9 @@ class GatedDetectionLoss(nn.Module):
             for m in modules:
                 if isinstance(m, fusion_types):
                     m.active_gate_weights = None
-                    if hasattr(m, "active_unc_maps"):
-                        m.active_unc_maps = None
-                    if hasattr(m, "active_flow"):
-                        m.active_flow = None
-                    if hasattr(m, "active_reliability"):
-                        m.active_reliability = None
+                    for attr in ("active_unc_maps", "active_log_vars", "active_drop_mask", "active_flow", "active_reliability"):
+                        if hasattr(m, attr):
+                            setattr(m, attr, None)
 
         if count > 0:
             if self.gate_loss_weight > 0:

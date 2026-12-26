@@ -1852,6 +1852,15 @@ class GatedSpatialFusion_V4(nn.Module):
             )
             nn.init.zeros_(self.rel_conv[2].weight)
             nn.init.constant_(self.rel_conv[2].bias, 0.0)
+            sim_c = max(c_half // 4, 32)
+            self.sim_proj_rgb = nn.Sequential(
+                nn.Conv2d(c_half, sim_c, 1, bias=False),
+                nn.GroupNorm(8, sim_c),
+            )
+            self.sim_proj_ir = nn.Sequential(
+                nn.Conv2d(c_half, sim_c, 1, bias=False),
+                nn.GroupNorm(8, sim_c),
+            )
 
         # 2. Deterministic spatial aleatoric uncertainty heads (active in train & eval)
         self.unc_rgb = nn.Sequential(
@@ -1866,9 +1875,9 @@ class GatedSpatialFusion_V4(nn.Module):
             nn.SiLU(),
             nn.Conv2d(c_half, 1, 1),
         )
-        nn.init.zeros_(self.unc_rgb[-1].weight)
+        nn.init.normal_(self.unc_rgb[-1].weight, mean=0.0, std=0.02)
         nn.init.constant_(self.unc_rgb[-1].bias, -1.0)
-        nn.init.zeros_(self.unc_ir[-1].weight)
+        nn.init.normal_(self.unc_ir[-1].weight, mean=0.0, std=0.02)
         nn.init.constant_(self.unc_ir[-1].bias, -1.0)
         self.unc_scale_rgb = nn.Parameter(torch.tensor(0.5))
         self.unc_scale_ir = nn.Parameter(torch.tensor(0.5))
@@ -1899,6 +1908,8 @@ class GatedSpatialFusion_V4(nn.Module):
         # Supervision / diagnostic buffers (always cleared in GatedDetectionLoss finally)
         self.active_gate_weights = None
         self.active_unc_maps = None
+        self.active_log_vars = None
+        self.active_drop_mask = None
         self.active_flow = None
         self.active_reliability = None
 
@@ -1932,6 +1943,7 @@ class GatedSpatialFusion_V4(nn.Module):
         B, C, H, W = rgb_part.shape
 
         # Stochastic modality dropout during training with learnable tokens
+        drop_mask = None
         if self.training and self.dropout_prob > 0:
             drop_rgb = torch.rand(1).item() < self.dropout_prob
             drop_ir = torch.rand(1).item() < self.dropout_prob
@@ -1944,8 +1956,13 @@ class GatedSpatialFusion_V4(nn.Module):
                 rgb_part = self.E_rgb.expand(B, C, H, W).clone()
             if drop_ir:
                 ir_part = self.E_ir.expand(B, C, H, W).clone()
+            drop_mask = torch.tensor(
+                [[1.0 if drop_rgb else 0.0, 1.0 if drop_ir else 0.0]],
+                device=rgb_part.device,
+                dtype=rgb_part.dtype,
+            ).expand(B, 2)
 
-        # 1. Bounded residual flow alignment + correspondence reliability gate
+        # 1. Bounded residual flow alignment + shared-space correspondence reliability gate
         flow_norm = None
         rel_map = None
         if self.use_align:
@@ -1961,8 +1978,10 @@ class GatedSpatialFusion_V4(nn.Module):
                 padding_mode="border",
                 align_corners=False,
             )
-            cos_sim = F.cosine_similarity(rgb_part, ir_aligned, dim=1, eps=1e-6).unsqueeze(1)
-            l1_diff = (rgb_part - ir_aligned).abs().mean(dim=1, keepdim=True)
+            p_rgb = self.sim_proj_rgb(rgb_part)
+            p_ir = self.sim_proj_ir(ir_aligned)
+            cos_sim = F.cosine_similarity(p_rgb, p_ir, dim=1, eps=1e-6).unsqueeze(1)
+            l1_diff = (p_rgb - p_ir).abs().mean(dim=1, keepdim=True)
             rel_map = self.rel_conv(torch.cat([cos_sim, l1_diff], dim=1))
             ir_eff = rel_map * ir_aligned + (1.0 - rel_map) * ir_part
         else:
@@ -1996,19 +2015,26 @@ class GatedSpatialFusion_V4(nn.Module):
         if getattr(self, "export_gates", False):
             gw = torch.cat([w_rgb, w_ir], dim=1)
             um = torch.cat([var_rgb, var_ir], dim=1)
+            lv = torch.cat([log_var_rgb, log_var_ir], dim=1)
             if self.training:
                 self.active_gate_weights = gw
                 self.active_unc_maps = um
+                self.active_log_vars = lv
+                self.active_drop_mask = drop_mask
                 self.active_flow = flow_norm
                 self.active_reliability = rel_map
             else:
                 self.active_gate_weights = gw.detach()
                 self.active_unc_maps = um.detach()
+                self.active_log_vars = lv.detach()
+                self.active_drop_mask = None
                 self.active_flow = flow_norm.detach() if flow_norm is not None else None
                 self.active_reliability = rel_map.detach() if rel_map is not None else None
         else:
             self.active_gate_weights = None
             self.active_unc_maps = None
+            self.active_log_vars = None
+            self.active_drop_mask = None
             self.active_flow = None
             self.active_reliability = None
 

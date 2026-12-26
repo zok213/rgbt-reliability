@@ -83,10 +83,26 @@ def test_v4_gradient_flow_and_cleanup_deepcopy():
     # Buffers must be cleared in finally so deepcopy succeeds
     assert fusion.active_gate_weights is None
     assert fusion.active_unc_maps is None
+    assert fusion.active_log_vars is None
+    assert fusion.active_drop_mask is None
     assert fusion.active_flow is None
     assert fusion.active_reliability is None
     cloned = copy.deepcopy(fusion)
     assert isinstance(cloned, GatedSpatialFusion_V4)
+
+    # Verify modality-dropout calibrated uncertainty pushes dropped-stream log_var upward
+    fusion.zero_grad()
+    fusion.dropout_prob = 1.0  # force drop of exactly one modality
+    p2 = fusion([x_rgb, x_ir], rgb_image=rgb_img)
+    dm = fusion.active_drop_mask.clone()
+    dropped_rgb = dm[0, 0].item() > 0.5
+    loss2, _ = wrapped(p2, {"img": torch.cat([rgb_img, torch.rand(2, 1, 64, 64)], dim=1)})
+    loss2.backward()
+    # Bias grad on dropped modality must be negative (so SGD step increases log_var toward +2.0)
+    if dropped_rgb:
+        assert fusion.unc_rgb[-1].bias.grad is not None and fusion.unc_rgb[-1].bias.grad.item() < 0
+    else:
+        assert fusion.unc_ir[-1].bias.grad is not None and fusion.unc_ir[-1].bias.grad.item() < 0
 
 
 @pytest.mark.parametrize(

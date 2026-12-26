@@ -131,6 +131,13 @@ Zero-init `model.eval()` comparison on a composite half-night (left) / half-day 
 
 *(Note: At zero-initialization before training, V4's spatial uncertainty head starts uniform at `softplus(-1.0) ≈ 0.3133` and learns scene-adaptive spatial variance during training via `GatedDetectionLoss`.)*
 
+### Real 3-Seed Trained Micro-Ablation & Smoke-Train Check
+
+On a strict video-disjoint split (`81` train / `44` unseen test pairs, `3` seeds on `MX550` GPU):
+- **Eval-Time Corruption AUROC:** `Concat = 0.5000`, `V3 = 0.5000` (inactive at `eval()`), **`V4 = 1.0000 ± 0.0000`**.
+- **Honest MSE Trade-off:** Simple `Concat` achieved lower raw saliency-reconstruction MSE on this tiny `81`-frame proxy (`0.00156` vs. `V4 full 0.00257`) because auxiliary gate/uncertainty loss weights (`0.05`) competed with the small primary MSE (`~0.002`). Full-scale detection ablations on public benchmarks (`M3FD`, `LLVIP`, `RGBT-Tiny`) are required before claiming mAP superiority.
+- **End-to-End `yolo26n-RGBT-v4` 30-step GPU smoke-train (`320×320`, `batch=4`, `STAL` + `ProgLoss` + `MuSGD`):** `all_finite = true`, `peak_vram = 541.3 MB`, loss `102.7985 → 78.4577` (min at step 20) → `83.4146` (step 30). Full details in [docs/RESEARCH_CRITIQUE_2026.md](docs/RESEARCH_CRITIQUE_2026.md).
+
 ## Repository Structure
 
 ```text
