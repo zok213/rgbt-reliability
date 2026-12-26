@@ -252,6 +252,8 @@ def run_eval(
     use_end2end = orig_end2end and (not force_o2m)
     preds_all, gts_all = [], []
     u_scores_all, u_labels_all = [], []
+    flow_errs_px: list[float] = []
+    shift_sy, shift_sx = (4, 6) if mode in {"shift_only", "corrupt_shift"} else (0, 0)
 
     try:
         if orig_end2end and force_o2m:
@@ -260,8 +262,13 @@ def run_eval(
             imgs = batch["img"].to(device)
             B, C, H, W = imgs.shape
 
-            if mode == "corrupt_shift":
-                imgs[:, 3:] = torch.roll(imgs[:, 3:], shifts=(4, 6), dims=(2, 3))
+            if mode == "glare_only":
+                noise = torch.randn_like(imgs[:, :3, :, W // 2 :]) * 0.45
+                imgs[:, :3, :, W // 2 :] = (imgs[:, :3, :, W // 2 :] + noise).clamp(0.0, 1.0)
+            elif mode == "shift_only":
+                imgs[:, 3:] = torch.roll(imgs[:, 3:], shifts=(shift_sy, shift_sx), dims=(2, 3))
+            elif mode == "corrupt_shift":
+                imgs[:, 3:] = torch.roll(imgs[:, 3:], shifts=(shift_sy, shift_sx), dims=(2, 3))
                 noise = torch.randn_like(imgs[:, :3, :, W // 2 :]) * 0.45
                 imgs[:, :3, :, W // 2 :] = (imgs[:, :3, :, W // 2 :] + noise).clamp(0.0, 1.0)
             elif mode == "drop_rgb":
@@ -280,7 +287,7 @@ def run_eval(
                 for bi in range(B):
                     preds_all.append(nms_out[bi].cpu().numpy())
 
-            if mode == "corrupt_shift":
+            if mode in {"glare_only", "corrupt_shift"}:
                 for m in model.modules():
                     if isinstance(m, (GatedSpatialFusion_V4, GatedSpatialFusion_V5)) and getattr(m, "active_unc_maps", None) is not None:
                         um = m.active_unc_maps[:, 0:1].cpu().numpy()  # (B, 1, fh, fw)
@@ -290,6 +297,15 @@ def run_eval(
                         u_scores_all.append(um.reshape(-1))
                         u_labels_all.append(lbl.reshape(-1))
                         break
+
+            if mode in {"shift_only", "corrupt_shift"}:
+                for m in model.modules():
+                    if isinstance(m, (GatedSpatialFusion_V4, GatedSpatialFusion_V5)) and getattr(m, "active_flow", None) is not None:
+                        fl = m.active_flow.detach().float()
+                        pred_dx = fl[:, 0] * (W * 0.5)
+                        pred_dy = fl[:, 1] * (H * 0.5)
+                        err = 0.5 * ((pred_dx - float(shift_sx)).abs().mean() + (pred_dy - float(shift_sy)).abs().mean())
+                        flow_errs_px.append(float(err.item()))
 
             # Build GT xyxy in pixel coords
             b_idx = batch["batch_idx"].numpy()
@@ -310,11 +326,13 @@ def run_eval(
             head.end2end = True
 
     metrics = evaluate_map(preds_all, gts_all, nc=nc)
-    if mode == "corrupt_shift":
+    if mode in {"glare_only", "corrupt_shift"}:
         if u_scores_all:
             metrics["corruption_auroc"] = round(fast_auroc(np.concatenate(u_scores_all), np.concatenate(u_labels_all)), 4)
         else:
             metrics["corruption_auroc"] = 0.5
+    if mode in {"shift_only", "corrupt_shift"}:
+        metrics["shift_flow_mae_px"] = round(float(np.mean(flow_errs_px)), 4) if flow_errs_px else None
     return metrics
 
 
@@ -434,6 +452,8 @@ def main():
     p.add_argument("--target-dropout", type=float, default=0.15, help="Target modality dropout probability on fusion layers.")
     p.add_argument("--dropout-warmup", action="store_true", default=False, help="Ramp fusion modality dropout linearly from 0 to --target-dropout over first 35% epochs.")
     p.add_argument("--gate-loss-weight", type=float, default=0.02, help="Auxiliary illumination gate loss weight.")
+    p.add_argument("--shift-range", type=int, default=4, help="Max synthetic IR pixel shift [-range, +range] during corrupt_aug.")
+    p.add_argument("--align-loss-weight", type=float, default=0.0, help="Self-supervised cross-modal registration loss weight (L_align) on flow_conv.")
     p.add_argument("--out-dir", type=Path, default=Path("runs/rgbt_exp"))
     args = p.parse_args()
 
@@ -497,11 +517,15 @@ def main():
             imgs = batch["img"].to(device)
             B_cur, _, H_cur, W_cur = imgs.shape
             corrupt_mask = None
-            if args.corrupt_aug and np.random.rand() < 0.35:
+            sy, sx = 0, 0
+            aug_prob = 0.50 if args.align_loss_weight > 0.0 else 0.35
+            if args.corrupt_aug and np.random.rand() < aug_prob:
                 # Identical perturbation across all variants for fair comparison:
-                # localized half-frame noise/glare on RGB + small IR shift
+                # localized half-frame noise/glare on RGB + bounded IR shift
                 imgs = imgs.clone()
-                imgs[:, 3:] = torch.roll(imgs[:, 3:], shifts=(int(np.random.randint(-4, 5)), int(np.random.randint(-4, 5))), dims=(2, 3))
+                sy = int(np.random.randint(-args.shift_range, args.shift_range + 1))
+                sx = int(np.random.randint(-args.shift_range, args.shift_range + 1))
+                imgs[:, 3:] = torch.roll(imgs[:, 3:], shifts=(sy, sx), dims=(2, 3))
                 corrupt_mask = torch.zeros((B_cur, 1, H_cur, W_cur), device=device)
                 if np.random.rand() < 0.5:
                     imgs[:, :3, :, W_cur // 2 :] = (imgs[:, :3, :, W_cur // 2 :] + torch.randn_like(imgs[:, :3, :, W_cur // 2 :]) * 0.4).clamp(0.0, 1.0)
@@ -512,10 +536,12 @@ def main():
             batch["img"] = imgs
             opt.zero_grad()
             preds = model(imgs)
+            # Compute auxiliary uncertainty & L_align terms BEFORE crit() clears active_* buffers
+            extra_u = torch.zeros((), device=device)
+            n_u = 0
+            extra_align = torch.zeros((), device=device)
+            n_align = 0
             if corrupt_mask is not None:
-                # Supervise V4 spatial uncertainty heads explicitly against the known corruption mask
-                extra_u = torch.zeros((), device=device)
-                n_u = 0
                 for m in model.modules():
                     if isinstance(m, (GatedSpatialFusion_V4, GatedSpatialFusion_V5)) and getattr(m, "active_log_vars", None) is not None:
                         lv_r = m.active_log_vars[:, 0:1].float()
@@ -523,11 +549,28 @@ def main():
                         u_tgt = torch.where(cm > 0.5, torch.full_like(lv_r, 2.0), torch.full_like(lv_r, -1.0))
                         extra_u = extra_u + F.mse_loss(lv_r, u_tgt)
                         n_u += 1
-                loss, _ = crit(preds, batch)
-                if n_u > 0:
-                    loss = loss + 0.25 * (extra_u / n_u)
-            else:
-                loss, _ = crit(preds, batch)
+            if args.align_loss_weight > 0.0:
+                tgt_dx = 2.0 * float(sx) / float(W_cur)
+                tgt_dy = 2.0 * float(sy) / float(H_cur)
+                for m in model.modules():
+                    if isinstance(m, (GatedSpatialFusion_V4, GatedSpatialFusion_V5)) and getattr(m, "active_flow", None) is not None:
+                        fl = m.active_flow.float()
+                        l_flow = (
+                            F.smooth_l1_loss(fl[:, 0:1], torch.full_like(fl[:, 0:1], tgt_dx))
+                            + F.smooth_l1_loss(fl[:, 1:2], torch.full_like(fl[:, 1:2], tgt_dy))
+                        )
+                        l_rel = torch.zeros((), device=device)
+                        rel = getattr(m, "active_reliability", None)
+                        if (abs(sx) + abs(sy) > 0) and rel is not None:
+                            rel_f = rel.float().clamp(1e-5, 1.0 - 1e-5)
+                            l_rel = F.binary_cross_entropy(rel_f, torch.ones_like(rel_f))
+                        extra_align = extra_align + (l_flow + 0.05 * l_rel)
+                        n_align += 1
+            loss, _ = crit(preds, batch)
+            if n_u > 0:
+                loss = loss + 0.25 * (extra_u / n_u)
+            if n_align > 0:
+                loss = loss + args.align_loss_weight * (extra_align / n_align)
             if not torch.isfinite(loss):
                 continue
             loss.backward()
@@ -553,6 +596,8 @@ def main():
 
     clean_res = run_eval(model, va_loader, device, args.nc, args.imgsz, mode="clean")
     clean_o2m_res = run_eval(model, va_loader, device, args.nc, args.imgsz, mode="clean", force_o2m=True) if is_e2e else None
+    glare_res = run_eval(model, va_loader, device, args.nc, args.imgsz, mode="glare_only")
+    shift_res = run_eval(model, va_loader, device, args.nc, args.imgsz, mode="shift_only")
     corrupt_res = run_eval(model, va_loader, device, args.nc, args.imgsz, mode="corrupt_shift")
     drop_res = run_eval(model, va_loader, device, args.nc, args.imgsz, mode="drop_rgb")
 
@@ -573,9 +618,13 @@ def main():
         "dropout_warmup": args.dropout_warmup,
         "target_dropout": args.target_dropout,
         "gate_loss_weight": args.gate_loss_weight,
+        "shift_range": args.shift_range,
+        "align_loss_weight": args.align_loss_weight,
         "elapsed_s": round(time.perf_counter() - t0, 1),
         "clean": clean_res,
         "clean_o2m": clean_o2m_res,
+        "glare_only": glare_res,
+        "shift_only": shift_res,
         "corrupt_shift": corrupt_res,
         "drop_rgb": drop_res,
         "history": history,

@@ -184,6 +184,26 @@ On a strict video-disjoint split (`81` train / `43` unseen test pairs, `3` seeds
 
 ![Cycle-3 Pretrained Transfer, Cross-Dataset UAV Shift, and Real Anti-UAV-RGBT Tracking](assets/figures/cycle3_generalization_and_antivau.png)
 
+### Cycle-4 High-Resolution `512px` Tesla T4 Benchmarks & Self-Supervised `L_align` Shift Recovery
+
+- **Colab `Tesla T4` (`15360 MiB`) `512px` Benchmarks (`yolo11n.pt`, `dropout_warmup 0.0 -> 0.15`, `seed=42`):**
+
+| Dataset (Split, Res, Ep) | Model | Clean `mAP@50` | `mAP@50:95` | Recall | Corrupt+Shift `mAP@50` | Drop-RGB `mAP@50` | Eval AUROC |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `M3FD_RGBT` (`400/120`, `512`, `30ep`) | `yolo11n-concat` | **`0.5713`** | **`0.3351`** | **`0.6480`** | **`0.3617`** (`63.3%`) | **`0.5625`** | `0.5000` |
+| `M3FD_RGBT` (`400/120`, `512`, `30ep`) | `yolo11n-v5` | `0.4650` | `0.2914` | `0.6294` | `0.3388` (**`72.9%`**) | `0.3957` | **`0.9890`** |
+| `M3FD_RGBT` (`400/120`, `512`, `30ep`) | `yolo26n-v5` (`o2m` aux) | **`0.4735`** | `0.2379` | `0.5890` | — | — | — |
+| `M3FD_RGBT` (`400/120`, `512`, `30ep`) | `yolo26n-v5` (`o2o` E2E) | `0.4102` | `0.2369` | `0.5818` | `0.2209` | `0.3745` (**`91.3%`**) | **`0.9968`** |
+| `NIICU_RGBT` (`140/40`, `512`, `20ep`) | `yolo11n-concat` | **`0.9492`** | **`0.4701`** | **`0.9286`** | `0.0522` | `0.8839` (`50:95=0.350`) | `0.5000` |
+| `NIICU_RGBT` (`140/40`, `512`, `20ep`) | **`yolo11n-v5`** | `0.9187` | `0.4371` | **`0.9286`** | `0.0272` | **`0.9047`** (`50:95=0.429`, **`+22.5%`**) | **`0.9826`** |
+
+- **Decoupled `L_align` Shift-Recovery Ablation (`NIICU_RGBT`, `100/40`, `320px`, `15ep`, `--shift-range 8`, `MX550`):**
+  - `yolo11n-concat`: Clean **`0.6866`**, `Glare-Only` **`0.6647`**, `Shift-Only` `0.0713` (`-89.6%`), `Corrupt+Shift` `0.0539`, `AUROC = 0.5000`.
+  - `yolo11n-v5` (`no-align`): Clean `0.5071` (`R = 0.0143`), `Glare-Only` `0.0000`, `Shift-Only` `0.0000`, `Corrupt+Shift` `0.0000`, **Flow MAE = `61.82 px`** *(unsupervised flow diverged)*, `AUROC = 0.9823`.
+  - **`yolo11n-v5` (`+ L_align = 5.0`)**: Clean `0.2967` (`R = 0.3571`), `Glare-Only` `0.2697` (`90.9%`), **`Shift-Only` `0.2677` (`3.75×` Concat, `90.2%` ret.)**, **`Corrupt+Shift` `0.1756` (`3.26×` Concat)**, **Flow MAE = `16.04 px` (`-74.1%`)**, **`AUROC = 0.9768`**.
+
+![Cycle-4 High-Resolution Tesla T4 Benchmarks and L_align Shift Recovery](assets/figures/cycle4_lalign_and_512px_t4.png)
+
 - **Full Detection Training, Export & Tracker CLIs:** [train_yolo26_rgbt.py](train_yolo26_rgbt.py), [export_yolo26_onnx.py](export_yolo26_onnx.py), [benchmark_tracker.py](benchmark_tracker.py), [benchmark_anti_uav.py](benchmark_anti_uav.py), and [scripts/run_cycle3_gpu_suite.py](scripts/run_cycle3_gpu_suite.py). Full details in [docs/RESEARCH_CRITIQUE_2026.md](docs/RESEARCH_CRITIQUE_2026.md).
 
 ## Repository Structure
@@ -193,6 +213,7 @@ rgbt-track/
 ├── assets/figures/
 │   ├── architecture_overview.png
 │   ├── cycle3_generalization_and_antivau.png
+│   ├── cycle4_lalign_and_512px_t4.png
 │   ├── gated_fusion_v3_block.png
 │   ├── gated_fusion_v4_block.png
 │   ├── m3fd_ablation_and_tracker.png

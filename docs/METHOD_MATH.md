@@ -136,3 +136,16 @@ Y = \mathrm{Conv}_{1\times 1}\!\big([\tilde{F}_{\mathrm{RGB}},\, \tilde{F}_{\mat
 ```math
 C_{\mathrm{match}}(t, d) = \big(1 - \omega(u_d)\big)\,C_{\mathrm{IoU}}(t, d) + \omega(u_d)\,C_{\mathrm{cos}}(t, d), \qquad \omega(u_d) = \omega_0 \exp(-\beta_m u_d)
 ```
+
+### 7. Modality-Decoupled Bayesian Precision Tracking (`Tracker V3`) & Self-Supervised Shift Registration (`L_align`)
+When per-modality embeddings and uncertainties $(e_{\mathrm{RGB}}, u_{\mathrm{RGB}})$ and $(e_{\mathrm{IR}}, u_{\mathrm{IR}})$ are available, `Tracker V3` decouples reliability weights $r_m = \exp(-\beta_m \max(0, u_m))$ so RGB-only glare suppresses *only* the corrupted RGB stream while preserving clean IR identity and tight parallel-sensor Kalman measurement precision:
+
+```math
+d_{\mathrm{app}} = \frac{r_{\mathrm{RGB}}\,d_{\mathrm{cos}}(t_{\mathrm{RGB}}, e_{\mathrm{RGB}}) + r_{\mathrm{IR}}\,d_{\mathrm{cos}}(t_{\mathrm{IR}}, e_{\mathrm{IR}})}{r_{\mathrm{RGB}} + r_{\mathrm{IR}} + \varepsilon}, \qquad u_{\mathrm{joint}} = \frac{u_{\mathrm{RGB}}\,u_{\mathrm{IR}}}{u_{\mathrm{RGB}} + u_{\mathrm{IR}} + \varepsilon}
+```
+
+For cross-modal feature alignment inside `GatedSpatialFusion_V4/V5`, rolling an IR tensor by pixel shift $(\Delta y, \Delta x)$ moves its features to $(y + \Delta y,\, x + \Delta x)$. To sample the original location via normalized `grid_sample` coordinates in $[-1, 1]$, the exact ground-truth normalized offset is $(t_x, t_y) = (2\Delta x / W,\, 2\Delta y / H)$ (anchored at $(0, 0)$ on unshifted batches):
+
+```math
+\mathcal{L}_{\mathrm{align}} = \lambda_{\mathrm{align}} \cdot \frac{1}{L}\sum_{\ell=1}^{L}\Big(\mathrm{SmoothL1}(\Delta f_x^{(\ell)}, t_x) + \mathrm{SmoothL1}(\Delta f_y^{(\ell)}, t_y) + 0.05\,\mathbb{I}_{|\Delta x|+|\Delta y|>0}\,\mathrm{BCE}(r_{\mathrm{rel}}^{(\ell)}, 1)\Big)
+```

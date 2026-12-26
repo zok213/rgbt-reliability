@@ -379,3 +379,44 @@ def test_benchmark_anti_uav_descriptor_and_uncertainty_helpers():
 
     u_ir = estimate_ir_uncertainty(ir, box, rgb_wh=(160, 120), ref_ir_std=45.0)
     assert 0.02 <= u_ir <= 2.0
+
+
+def test_l_align_grid_sample_sign_and_shift_recovery():
+    """Verify exact normalized grid_sample offset sign recovers a rolled IR feature."""
+    import torch.nn.functional as F
+
+    H, W = 32, 32
+    base = torch.zeros(1, 1, H, W)
+    base[0, 0, 16, 14] = 1.0
+    sy, sx = 2, 3
+    rolled = torch.roll(base, shifts=(sy, sx), dims=(2, 3))
+    assert rolled[0, 0, 18, 17].item() == 1.0
+
+    ys = torch.linspace(-1.0, 1.0, H)
+    xs = torch.linspace(-1.0, 1.0, W)
+    yy, xx = torch.meshgrid(ys, xs, indexing="ij")
+    grid = torch.stack((xx, yy), dim=-1).unsqueeze(0)
+    dx = 2.0 * float(sx) / float(W)
+    dy = 2.0 * float(sy) / float(H)
+    grid_corr = grid + torch.tensor([[[[dx, dy]]]])
+    recovered = F.grid_sample(rolled, grid_corr, mode="bilinear", padding_mode="border", align_corners=False)
+    peak_y, peak_x = divmod(int(recovered[0, 0].argmax().item()), W)
+    assert (peak_y, peak_x) == (16, 14), f"Expected recovered peak (16, 14), got ({peak_y}, {peak_x})"
+
+
+def test_run_eval_decoupled_modes_and_flow_mae():
+    """Smoke-test decoupled glare_only & shift_only eval diagnostics on yolo11n-v5."""
+    from train_yolo26_rgbt import build_model, run_eval
+
+    model = build_model("yolo11n-v5", nc=1, device="cpu")
+    dummy_batch = {
+        "img": torch.rand(2, 4, 160, 160),
+        "batch_idx": torch.tensor([0.0, 1.0]),
+        "cls": torch.tensor([[0.0], [0.0]]),
+        "bboxes": torch.tensor([[0.5, 0.5, 0.2, 0.2], [0.4, 0.4, 0.15, 0.15]]),
+    }
+    loader = [dummy_batch]
+    g_res = run_eval(model, loader, "cpu", nc=1, imgsz=160, mode="glare_only")
+    assert "corruption_auroc" in g_res and 0.0 <= g_res["corruption_auroc"] <= 1.0
+    s_res = run_eval(model, loader, "cpu", nc=1, imgsz=160, mode="shift_only")
+    assert s_res["shift_flow_mae_px"] is not None and s_res["shift_flow_mae_px"] > 0.0

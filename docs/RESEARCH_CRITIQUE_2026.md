@@ -207,3 +207,41 @@ Adding `eff_w = app_weight * exp(-unc_match_beta * unc)` swept **best `MOTA` (`0
 
 ### D. Reproducible High-Resolution GPU Suite (`scripts/run_cycle3_gpu_suite.py`)
 - Fixed NumPy 2.x compatibility (`np.trapezoid` fallback in `compute_ap`) for Python 3.13 cloud environments (`Tesla T4`), scaling `M3FD_RGBT` to `400/120` @ `512px` (`30` epochs) and `NIICU_RGBT` to `140/40` @ `512px` (`20` epochs).
+
+
+---
+
+## 10. Cycle 4: High-Resolution `512px` Tesla T4 Benchmarks & Self-Supervised `L_align` Shift Recovery
+
+### A. Colab `Tesla T4` (`15360 MiB`) `512px` Pretrained Benchmarks (`yolo11n.pt`, `dropout_warmup 0.0 -> 0.15`, `seed=42`)
+
+**`Frencis/M3FD_RGBT` (`400` train / `120` val, `nc=6`, `512×512`, `30` epochs, `batch=8`, `AdamW`):**
+
+| Model | Params | Clean `mAP@50` | `mAP@50:95` | Recall | Corrupt+Shift `mAP@50` | Drop-RGB `mAP@50` | Eval AUROC |
+| :--- | ---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `yolo11n-concat` (`796.6s`) | `3,796,066` | **`0.5713`** | **`0.3351`** | **`0.6480`** | **`0.3617`** (`63.3%`) | **`0.5625`** | `0.5000` |
+| `yolo11n-v5` (`891.5s`) | `4,334,642` | `0.4650` | `0.2914` | `0.6294` | `0.3388` (**`72.9%`**) | `0.3957` (`R=0.497`) | **`0.9890`** |
+| `yolo26n-v5` (`o2m` aux diag.) | `4,564,452` | **`0.4735`** | `0.2379` | `0.5890` | — | — | — |
+| `yolo26n-v5` (`o2o` E2E, `934.1s`) | `4,564,452` | `0.4102` | `0.2369` | `0.5818` | `0.2209` | `0.3745` (**`91.3%`**) | **`0.9968`** |
+
+- Scaling `320px/20ep` → `512px/30ep` nearly **doubled** `yolo26n-v5` E2E `mAP@50` (`0.2066 → 0.4102`, `mAP@50:95` `0.0919 → 0.2369`), lifted `AUROC` to **`0.9968`**, and narrowed the `o2m - o2o` head gap from `+0.0872` (20ep) to **`+0.0633`** (30ep).
+
+**`Frencis/NIICU_RGBT` Aerial UAV (`140` train / `40` val, `nc=1`, `512×512`, `20` epochs, `batch=8`, `AdamW`):**
+
+| Model | Params | Clean `mAP@50` | `mAP@50:95` | Recall | Drop-RGB `mAP@50` | Drop-RGB `mAP@50:95` | Corrupt+Shift `mAP@50` | Eval AUROC |
+| :--- | ---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `yolo11n-concat` (`104.2s`) | `3,795,091` | **`0.9492`** | **`0.4701`** | **`0.9286`** | `0.8839` | `0.3502` | `0.0522` | `0.5000` |
+| **`yolo11n-v5` (`127.4s`)** | `4,333,667` | `0.9187` | `0.4371` | **`0.9286`** | **`0.9047`** (`+2.08 pp`) | **`0.4291`** (**`+22.5%`**) | `0.0272` | **`0.9826`** |
+
+### B. Controlled Decoupled `L_align` Shift-Recovery Ablation (`NIICU_RGBT`, `100/40`, `320×320`, `15ep`, `--shift-range 8`, `MX550`)
+
+| Model | Clean `mAP@50` | `Glare-Only` `mAP@50` | `Shift-Only` `mAP@50` | `Corrupt+Shift` `mAP@50` | `Drop-RGB` `mAP@50` | Flow MAE (`px`) | Eval AUROC |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `yolo11n-concat` (`shift-8`) | **`0.6866`** | **`0.6647`** | `0.0713` (`-89.6%`) | `0.0539` | **`0.5610`** | — | `0.5000` |
+| `yolo11n-v5` (`no-align`) | `0.5071` *(R=0.014)* | `0.0000` | `0.0000` | `0.0000` | `0.1064` | **`61.82 px`** *(diverged)* | `0.9823` |
+| **`yolo11n-v5` (`+L_align=5.0`)** | `0.2967` *(R=0.357)* | `0.2697` (`90.9%`) | **`0.2677` (`3.75×`)** | **`0.1756` (`3.26×`)** | `0.1059` | **`16.04 px` (`-74.1%`)** | **`0.9768`** |
+
+- **Root-Cause Proof:** Decoupling `glare_only` vs `shift_only` proved the UAV collapse is driven by **spatial shift** (`Concat`: `0.6866 → 0.6647` glare vs `0.0713` shift), and unsupervised `flow_conv` diverges wildly (`61.82 px` MAE).
+- **Self-Supervised Recovery:** Adding `L_align` (`align_loss_weight=5.0`) cuts flow error by **`-74.1%` (`61.82 → 16.04 px`)**, raises `Shift-Only mAP@50` to **`0.2677`** (**`3.75×` Concat, `90.2%` Clean retention**), and raises `Corrupt+Shift` to **`0.1756`** (**`3.26×` Concat**) while keeping **`0.9768` AUROC**.
+- **Honest Tradeoff:** Strong constant `L_align=5.0` during a short 15-epoch budget lowered `Clean` (`0.2967` vs `0.6866`) and `Drop-RGB` (`0.1059`). Cosine-decayed `L_align` + longer `512px` multi-seed training remain priority next steps.
+- **ONNX Export Portability Note:** PyTorch 2.5 legacy `opset=17` export (`16.35 MB`, sorted-score diff `8.10e-8`, `3.69×` speedup) remains the verified exact-parity export path; PyTorch 2.x's newer default dynamo `opset=18` exporter emits external-weight splits requiring separate parity validation.
