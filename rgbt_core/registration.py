@@ -192,6 +192,7 @@ class CoarseRGBTRegistrar:
         max_iter: int = 80,
         eps: float = 1e-4,
         min_ncc_gain: float = 0.01,
+        min_ncc_after: float = 0.08,
         min_edge_std: float = 1e-3,
         max_disp_frac: float = 0.35,
         use_phase_init: bool = True,
@@ -205,6 +206,7 @@ class CoarseRGBTRegistrar:
         self.max_iter = int(max_iter)
         self.eps = float(eps)
         self.min_ncc_gain = float(min_ncc_gain)
+        self.min_ncc_after = float(min_ncc_after)
         self.min_edge_std = float(min_edge_std)
         self.max_disp_frac = float(max_disp_frac)
         self.use_phase_init = bool(use_phase_init)
@@ -284,6 +286,8 @@ class CoarseRGBTRegistrar:
         mask = _warp_mask(h, w, warp, self.motion_model)
         ncc_after = masked_edge_ncc(e_rgb, e_warped, mask)
 
+        if ncc_after < self.min_ncc_after:
+            return identity, ncc_before, ncc_after, False, "ncc_below_floor"
         if ncc_after < ncc_before + self.min_ncc_gain:
             return identity, ncc_before, ncc_after, False, "ncc_not_improved"
 

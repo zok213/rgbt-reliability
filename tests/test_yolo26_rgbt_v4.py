@@ -540,3 +540,40 @@ def test_aggregate_multiseed_mean_std():
     assert agg["n_seeds"] == 3
     assert abs(agg["stats"]["clean.mAP50"]["mean"] - 0.52) < 1e-4
     assert abs(agg["stats"]["clean.mAP50"]["std"] - 0.02) < 1e-4
+
+
+def test_coarse_rgbt_registrar_rejects_random_noise_ir():
+    import cv2
+    from rgbt_core.registration import CoarseRGBTRegistrar
+
+    rng = np.random.default_rng(7)
+    canvas = np.zeros((192, 192), dtype=np.float32)
+    cv2.rectangle(canvas, (30, 40), (110, 140), 0.9, -1)
+    cv2.circle(canvas, (145, 75), 28, 0.8, -1)
+    rgb = np.stack([canvas, canvas, canvas], axis=-1)
+    noise_ir = rng.normal(128.0, 60.0, size=(192, 192)).clip(0, 255).astype(np.uint8)
+
+    reg = CoarseRGBTRegistrar(motion_model="affine", min_ncc_after=0.08)
+    res = reg.register(rgb, noise_ir)
+    assert res.accepted is False and res.reason in {"ncc_below_floor", "ncc_not_improved", "implausible_geometry"}
+    assert np.allclose(res.warp_matrix, np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], dtype=np.float32))
+
+
+def test_rgbt_dataset_cache_ram_parity(tmp_path):
+    import cv2
+    from tools.train import RGBTYoloDataset
+
+    img_dir = tmp_path / "images"
+    lbl_dir = tmp_path / "labels"
+    img_dir.mkdir()
+    lbl_dir.mkdir()
+    arr = np.random.default_rng(0).integers(0, 255, size=(64, 64, 4), dtype=np.uint8)
+    cv2.imwrite(str(img_dir / "sample_0.png"), arr)
+    (lbl_dir / "sample_0.txt").write_text("0 0.5 0.5 0.25 0.25\n", encoding="utf-8")
+
+    ds_disk = RGBTYoloDataset(img_dir, lbl_dir, ch=4, imgsz=32, augment=False, cache_ram=False)
+    ds_ram = RGBTYoloDataset(img_dir, lbl_dir, ch=4, imgsz=32, augment=False, cache_ram=True)
+    x_d, l_d = ds_disk[0]
+    x_r, l_r = ds_ram[0]
+    assert torch.allclose(x_d, x_r, atol=0.005)
+    assert torch.allclose(l_d, l_r, atol=1e-6)

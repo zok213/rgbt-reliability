@@ -80,21 +80,63 @@ def load_rgbt_image(path: Path, target_ch: int = 4, imgsz: int = 512) -> np.ndar
     return np.ascontiguousarray(img.transpose(2, 0, 1))
 
 
+def _load_rgbt_uint8_hwc(path: Path, target_ch: int = 4, imgsz: int = 512) -> np.ndarray:
+    """Load 4ch TIFF/PNG (or 3ch fallback) as resized uint8 HWC for compact RAM caching."""
+    img = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
+    if img is None:
+        raise FileNotFoundError(f"Failed to read image: {path}")
+    if img.ndim == 2:
+        img = np.stack([img, img, img, img], axis=-1)
+    elif img.shape[2] == 3:
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)[:, :, None]
+        img = np.concatenate([img[:, :, ::-1], gray], axis=-1)
+    elif img.shape[2] >= 4:
+        rgb = img[:, :, :3][:, :, ::-1]
+        ir = img[:, :, 3:4]
+        img = np.concatenate([rgb, ir], axis=-1)
+
+    if img.dtype == np.uint16:
+        img = (img >> 8).astype(np.uint8)
+    elif img.dtype != np.uint8:
+        arr = img.astype(np.float32)
+        if float(arr.max()) <= 1.5:
+            arr = arr * 255.0
+        img = np.clip(arr, 0.0, 255.0).astype(np.uint8)
+
+    img = cv2.resize(img, (imgsz, imgsz), interpolation=cv2.INTER_AREA)
+    if target_ch == 6:
+        ir_rep = np.repeat(img[:, :, 3:4], 3, axis=2)
+        img = np.concatenate([img[:, :, :3], ir_rep], axis=2)
+    else:
+        img = img[:, :, :4]
+    return np.ascontiguousarray(img)
+
+
 class RGBTYoloDataset(Dataset):
-    def __init__(self, img_dir: Path, lbl_dir: Path, ch: int = 4, imgsz: int = 512, augment: bool = False):
+    def __init__(
+        self,
+        img_dir: Path,
+        lbl_dir: Path,
+        ch: int = 4,
+        imgsz: int = 512,
+        augment: bool = False,
+        cache_ram: bool = False,
+    ):
         exts = {".tiff", ".tif", ".png", ".jpg", ".jpeg"}
         self.img_paths = sorted(p for p in img_dir.iterdir() if p.suffix.lower() in exts)
         self.lbl_dir = lbl_dir
         self.ch = ch
         self.imgsz = imgsz
         self.augment = augment
+        self.cache_ram = bool(cache_ram)
+        self._img_cache: list[np.ndarray] | None = None
+        self._lbl_cache: list[np.ndarray] | None = None
+        if self.cache_ram:
+            self._img_cache = [_load_rgbt_uint8_hwc(p, target_ch=ch, imgsz=imgsz) for p in self.img_paths]
+            self._lbl_cache = [self._read_labels(p) for p in self.img_paths]
+            print(f"[RGBTYoloDataset] Cached {len(self._img_cache)} images ({imgsz}px, uint8 HWC) in RAM.")
 
-    def __len__(self):
-        return len(self.img_paths)
-
-    def __getitem__(self, idx):
-        ip = self.img_paths[idx]
-        x = load_rgbt_image(ip, target_ch=self.ch, imgsz=self.imgsz)
+    def _read_labels(self, ip: Path) -> np.ndarray:
         lp = self.lbl_dir / f"{ip.stem}.txt"
         labels = []
         if lp.exists():
@@ -105,7 +147,20 @@ class RGBTYoloDataset(Dataset):
                     cx, cy, w, h = map(float, parts[1:5])
                     if w > 0.002 and h > 0.002:
                         labels.append([cls_id, cx, cy, w, h])
-        lbl_arr = np.array(labels, dtype=np.float32) if labels else np.zeros((0, 5), dtype=np.float32)
+        return np.array(labels, dtype=np.float32) if labels else np.zeros((0, 5), dtype=np.float32)
+
+    def __len__(self):
+        return len(self.img_paths)
+
+    def __getitem__(self, idx):
+        if self._img_cache is not None and self._lbl_cache is not None:
+            x = self._img_cache[idx].astype(np.float32) / 255.0
+            x = np.ascontiguousarray(x.transpose(2, 0, 1))
+            lbl_arr = self._lbl_cache[idx].copy()
+        else:
+            ip = self.img_paths[idx]
+            x = load_rgbt_image(ip, target_ch=self.ch, imgsz=self.imgsz)
+            lbl_arr = self._read_labels(ip)
 
         if self.augment and np.random.rand() < 0.5:
             x = np.ascontiguousarray(x[:, :, ::-1])
@@ -482,19 +537,25 @@ def main():
     p.add_argument("--align-schedule", default="cosine", choices=["constant", "cosine"], help="Schedule for L_align loss weight across epochs.")
     p.add_argument("--align-min-ratio", type=float, default=0.05, help="Final ratio of base L_align weight under cosine decay.")
     p.add_argument("--align-hold-frac", type=float, default=0.20, help="Initial fraction of epochs holding full L_align weight before cosine decay.")
+    p.add_argument("--workers", type=int, default=0, help="DataLoader num_workers.")
+    p.add_argument("--cache-ram", action="store_true", default=False, help="Preload resized uint8 HWC images into RAM for faster multi-epoch training.")
+    p.add_argument("--amp", action="store_true", default=False, help="Enable CUDA FP16 AMP forward with FP32 loss/BCE computation.")
+    p.add_argument("--eval-interval", type=int, default=5, help="Run clean validation every N epochs (always evaluates half and final epochs).")
     p.add_argument("--out-dir", type=Path, default=Path("runs/rgbt_exp"))
     args = p.parse_args()
 
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
     device = "cuda" if torch.cuda.is_available() else "cpu"
+    use_amp = bool(args.amp and device == "cuda")
     _, _, ch = VARIANT_CONFIGS[args.variant]
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    tr_ds = RGBTYoloDataset(args.train_images, args.train_labels, ch=ch, imgsz=args.imgsz, augment=True)
-    va_ds = RGBTYoloDataset(args.val_images, args.val_labels, ch=ch, imgsz=args.imgsz, augment=False)
-    tr_loader = DataLoader(tr_ds, batch_size=args.batch, shuffle=True, collate_fn=collate_fn, num_workers=0, drop_last=False)
-    va_loader = DataLoader(va_ds, batch_size=args.batch, shuffle=False, collate_fn=collate_fn, num_workers=0)
+    tr_ds = RGBTYoloDataset(args.train_images, args.train_labels, ch=ch, imgsz=args.imgsz, augment=True, cache_ram=args.cache_ram)
+    va_ds = RGBTYoloDataset(args.val_images, args.val_labels, ch=ch, imgsz=args.imgsz, augment=False, cache_ram=args.cache_ram)
+    pin = device == "cuda"
+    tr_loader = DataLoader(tr_ds, batch_size=args.batch, shuffle=True, collate_fn=collate_fn, num_workers=args.workers, pin_memory=pin, drop_last=False)
+    va_loader = DataLoader(va_ds, batch_size=args.batch, shuffle=False, collate_fn=collate_fn, num_workers=args.workers, pin_memory=pin)
 
     model = build_model(args.variant, nc=args.nc, device=device)
     pretrained_stats = None
@@ -516,6 +577,7 @@ def main():
         opt = MuSGD(model.parameters(), lr=args.lr, momentum=0.9, weight_decay=5e-4, muon_ratio=0.5, ns_steps=3)
     else:
         opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=5e-4)
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
 
     t0 = time.perf_counter()
     best_map = -1.0
@@ -570,48 +632,58 @@ def main():
                     imgs[:, :3, :, : W_cur // 2] = (imgs[:, :3, :, : W_cur // 2] + torch.randn_like(imgs[:, :3, :, : W_cur // 2]) * 0.4).clamp(0.0, 1.0)
                     corrupt_mask[:, :, :, : W_cur // 2] = 1.0
             batch["img"] = imgs
-            opt.zero_grad()
-            preds = model(imgs)
-            # Compute auxiliary uncertainty & L_align terms BEFORE crit() clears active_* buffers
-            extra_u = torch.zeros((), device=device)
-            n_u = 0
-            extra_align = torch.zeros((), device=device)
-            n_align = 0
-            if corrupt_mask is not None:
-                for m in model.modules():
-                    if isinstance(m, (GatedSpatialFusion_V4, GatedSpatialFusion_V5)) and getattr(m, "active_log_vars", None) is not None:
-                        lv_r = m.active_log_vars[:, 0:1].float()
-                        cm = F.interpolate(corrupt_mask, size=lv_r.shape[-2:], mode="nearest")
-                        u_tgt = torch.where(cm > 0.5, torch.full_like(lv_r, 2.0), torch.full_like(lv_r, -1.0))
-                        extra_u = extra_u + F.mse_loss(lv_r, u_tgt)
-                        n_u += 1
-            if args.align_loss_weight > 0.0:
-                tgt_dx = 2.0 * float(sx) / float(W_cur)
-                tgt_dy = 2.0 * float(sy) / float(H_cur)
-                for m in model.modules():
-                    if isinstance(m, (GatedSpatialFusion_V4, GatedSpatialFusion_V5)) and getattr(m, "active_flow", None) is not None:
-                        fl = m.active_flow.float()
-                        l_flow = (
-                            F.smooth_l1_loss(fl[:, 0:1], torch.full_like(fl[:, 0:1], tgt_dx))
-                            + F.smooth_l1_loss(fl[:, 1:2], torch.full_like(fl[:, 1:2], tgt_dy))
-                        )
-                        l_rel = torch.zeros((), device=device)
-                        rel = getattr(m, "active_reliability", None)
-                        if (abs(sx) + abs(sy) > 0) and rel is not None:
-                            rel_f = rel.float().clamp(1e-5, 1.0 - 1e-5)
-                            l_rel = F.binary_cross_entropy(rel_f, torch.ones_like(rel_f))
-                        extra_align = extra_align + (l_flow + 0.05 * l_rel)
-                        n_align += 1
-            loss, _ = crit(preds, batch)
-            if n_u > 0:
-                loss = loss + 0.25 * (extra_u / n_u)
-            if n_align > 0:
-                loss = loss + cur_align_w * (extra_align / n_align)
+            opt.zero_grad(set_to_none=True)
+            with torch.amp.autocast("cuda", enabled=use_amp):
+                preds = model(imgs)
+            # Compute auxiliary uncertainty, L_align (incl. BCE), and detection loss in FP32 for AMP safety
+            with torch.amp.autocast("cuda", enabled=False):
+                extra_u = torch.zeros((), device=device)
+                n_u = 0
+                extra_align = torch.zeros((), device=device)
+                n_align = 0
+                if corrupt_mask is not None:
+                    for m in model.modules():
+                        if isinstance(m, (GatedSpatialFusion_V4, GatedSpatialFusion_V5)) and getattr(m, "active_log_vars", None) is not None:
+                            lv_r = m.active_log_vars[:, 0:1].float()
+                            cm = F.interpolate(corrupt_mask, size=lv_r.shape[-2:], mode="nearest")
+                            u_tgt = torch.where(cm > 0.5, torch.full_like(lv_r, 2.0), torch.full_like(lv_r, -1.0))
+                            extra_u = extra_u + F.mse_loss(lv_r, u_tgt)
+                            n_u += 1
+                if args.align_loss_weight > 0.0:
+                    tgt_dx = 2.0 * float(sx) / float(W_cur)
+                    tgt_dy = 2.0 * float(sy) / float(H_cur)
+                    for m in model.modules():
+                        if isinstance(m, (GatedSpatialFusion_V4, GatedSpatialFusion_V5)) and getattr(m, "active_flow", None) is not None:
+                            fl = m.active_flow.float()
+                            l_flow = (
+                                F.smooth_l1_loss(fl[:, 0:1], torch.full_like(fl[:, 0:1], tgt_dx))
+                                + F.smooth_l1_loss(fl[:, 1:2], torch.full_like(fl[:, 1:2], tgt_dy))
+                            )
+                            l_rel = torch.zeros((), device=device)
+                            rel = getattr(m, "active_reliability", None)
+                            if (abs(sx) + abs(sy) > 0) and rel is not None:
+                                rel_f = rel.float().clamp(1e-5, 1.0 - 1e-5)
+                                l_rel = F.binary_cross_entropy(rel_f, torch.ones_like(rel_f))
+                            extra_align = extra_align + (l_flow + 0.05 * l_rel)
+                            n_align += 1
+                if isinstance(preds, dict):
+                    preds_fp32 = {k: [t.float() for t in v] if isinstance(v, (list, tuple)) else v.float() for k, v in preds.items()}
+                elif isinstance(preds, (list, tuple)):
+                    preds_fp32 = [t.float() if torch.is_tensor(t) else t for t in preds]
+                else:
+                    preds_fp32 = preds.float()
+                loss, _ = crit(preds_fp32, batch)
+                if n_u > 0:
+                    loss = loss + 0.25 * (extra_u / n_u)
+                if n_align > 0:
+                    loss = loss + cur_align_w * (extra_align / n_align)
             if not torch.isfinite(loss):
                 continue
-            loss.backward()
+            scaler.scale(loss).backward()
+            scaler.unscale_(opt)
             torch.nn.utils.clip_grad_norm_(model.parameters(), 10.0)
-            opt.step()
+            scaler.step(opt)
+            scaler.update()
             ep_loss += float(loss.item())
             n_steps += 1
 
@@ -622,7 +694,8 @@ def main():
             "lr": round(cur_lr, 6),
             "align_w": round(cur_align_w, 4),
         }
-        if (epoch + 1) in {args.epochs, max(1, args.epochs // 2)} or (epoch + 1) % 5 == 0:
+        eval_every = max(1, int(args.eval_interval))
+        if (epoch + 1) in {args.epochs, max(1, args.epochs // 2)} or (epoch + 1) % eval_every == 0:
             m_clean = run_eval(model, va_loader, device, args.nc, args.imgsz, mode="clean")
             row["val_mAP50"] = m_clean["mAP50"]
             row["val_mAP50_95"] = m_clean["mAP50_95"]
@@ -664,6 +737,10 @@ def main():
         "align_schedule": args.align_schedule,
         "align_min_ratio": args.align_min_ratio,
         "align_hold_frac": args.align_hold_frac,
+        "amp": use_amp,
+        "cache_ram": args.cache_ram,
+        "workers": args.workers,
+        "eval_interval": args.eval_interval,
         "elapsed_s": round(time.perf_counter() - t0, 1),
         "clean": clean_res,
         "clean_o2m": clean_o2m_res,
