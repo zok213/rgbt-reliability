@@ -3,14 +3,14 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-1b4f9c.svg)](https://www.python.org/)
 [![PyTorch 2.0+](https://img.shields.io/badge/PyTorch-2.0%2B-ee4c2c.svg)](https://pytorch.org/)
 [![Backbone YOLO26-RGBT](https://img.shields.io/badge/Backbone-YOLO11%20%7C%20YOLO26--RGBT-1a2744.svg)](https://github.com/ultralytics/ultralytics)
-[![Unit Tests](https://img.shields.io/badge/Tests-9%2F9%20Passing-0f766e.svg)](tests/)
+[![Unit Tests](https://img.shields.io/badge/Tests-10%2F10%20Passing-0f766e.svg)](tests/)
 [![License AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
 
 ## Abstract
 
-`rgbt-track` is a research codebase for **cross-modal RGB + Thermal Infrared (IR) object detection and online tracking** under low visibility, smoke, glare, and weak cross-sensor alignment. Alongside the original dual-stream **`GatedSpatialFusion_V3`** (`YOLOv11-RGBT`) baseline, this release introduces **`GatedSpatialFusion_V4`**, **`yolo26-RGBT-v4`** (`n/s/m/l/x` + `6c` false-color thermal variant), and **`UncertaintyAwareRGBTTracker`**.
+`rgbt-track` is a research codebase for **cross-modal RGB + Thermal Infrared (IR) object detection and online tracking** under low visibility, smoke, glare, and weak cross-sensor alignment. It implements the full research progression from **`GatedSpatialFusion_V3`** (`YOLOv11-RGBT`) through **`GatedSpatialFusion_V4`** (spatial aleatoric uncertainty + residual flow) to **`GatedSpatialFusion_V5`** (**Reliability-Gated Concatenation + Squeeze-Excitation**, eliminating destructive element-wise addition), paired with **`yolo26-RGBT-v5`** (`end2end=True`, DFL-free `reg_max=1` with `Softplus`, `STALAssigner`, constant-sum `ProgE2EDetectLoss`, norm-preserving `MuSGD`) and **`UncertaintyAwareRGBTTracker V2`**.
 
-Every layer count, parameter count, compute figure, latency measurement, and mathematical equation in this README is verified directly against source code and reproducible scripts in this repository — **no unverified or fabricated training mAP claims are reported**.
+Every parameter count, compute figure, latency measurement, detection metric, and tracking metric in this README is verified directly against source code and reproducible scripts in this repository — **no unverified or fabricated claims are reported**.
 
 ## Table of Contents
 
@@ -136,15 +136,28 @@ Zero-init `model.eval()` comparison on a composite half-night (left) / half-day 
 On a strict video-disjoint split (`81` train / `43` unseen test pairs, `3` seeds on `MX550` GPU) with the upgraded **`V4.1` zero-init gated complementary residual branch** (`comp_conv` + `comp_gamma`) and balanced auxiliary weights (`0.002`):
 - **Eval-Time Corruption AUROC:** `Concat = 0.5000`, `V3 = 0.5000` (inactive at `eval()`), **`V4.1 = 0.9999 ± 0.0000`**.
 - **MSE Reduction (`V4` -> `V4.1`):** `clean 0.00257 → 0.00206` (`-19.8%`), `shift 0.00276 → 0.00247` (`-10.5%`), `corrupt 0.00249 → 0.00224` (`-10.0%`), `dropRGB 0.00439 → 0.00369` (`-15.9%`). Simple `Concat` remains slightly lower in raw MSE (`0.00177` clean) on this tiny `81`-frame proxy, underscoring why full-scale detection benchmarks (`M3FD_RGBT`, `LLVIP`, `RGBT-Tiny`) are required via `train_yolo26_rgbt.py`.
-- **Trained `M3FD_RGBT` Micro-Benchmark (`240` train / `80` val 4ch TIFF, 6 classes, `320×320`, `15` epochs from scratch, `AdamW`, `MX550` GPU):**
-  - `yolo11n-concat`: Clean `mAP@50 = 0.2040` (`mAP@50:95 = 0.0987`, `R = 0.3715`) · Corrupt+Shift `mAP@50 = 0.0732` · Drop-RGB `mAP@50 = 0.0982` · AUROC `0.5000`
-  - `yolo11n-v3`: Clean `mAP@50 = 0.0901` (`mAP@50:95 = 0.0317`, `R = 0.3239`) · Corrupt+Shift `mAP@50 = 0.0371` · Drop-RGB `mAP@50 = 0.0850` · AUROC `0.5000`
-  - `yolo26n-v4` (`Softplus` DFL-free + constant-sum `ProgLoss`): Clean `mAP@50 = 0.0633` (`mAP@50:95 = 0.0189`, `R = 0.3611`) · Corrupt+Shift `mAP@50 = 0.0230` · Drop-RGB `mAP@50 = 0.0546` · **AUROC `0.9933`** *(note: from-scratch `one2one` dual heads require longer schedules + pretrained init to close the precision gap vs `one2many` `Concat`)*.
-- **Trained ONNXRuntime Export (`yolo26n-v4/best.pt` @ `320×320`, `opset=17`, `FP32`):** **`16.36 MB`**, output `[1, 300, 6]`, `onnx.checker` **PASS**, **`max_abs_diff = 6.1e-5`**, `mean_abs_diff = 3.76e-6`, PyTorch CPU **`205.13 ms`** → ONNXRuntime CPU **`35.46 ms` (`28.2 FPS`, `5.78×` speedup, `-82.7%` latency)**.
-- **20-Sequence Multi-Target Tracking Benchmark (`benchmark_tracker.py`, crossing targets + smoke/glare bursts):**
-  - IoU-only (`ByteTrack`-style): `MOTA = 0.6443`, `IDF1 = 0.5029`, `IDSW = 493`
-  - Unweighted Appearance: `MOTA = 0.6681`, `IDF1 = 0.5359`, `IDSW = 394`
-  - **`UncertaintyAwareRGBTTracker`:** **`MOTA = 0.6712`**, **`IDF1 = 0.6584` (`+12.25 pp` vs unweighted)**, `FN = 3373` (lowest), `IDSW = 511`.
+- **Trained `Frencis/M3FD_RGBT` Cycle-2 Robustness Ablation (`240` train / `80` val 4ch TIFF, 6 classes, `320×320`, `15` epochs from scratch, `AdamW`, `MX550` GPU):**
+
+| Model | Params | Clean `mAP@50` | `mAP@50:95` | Recall | Corrupt+Shift `mAP@50` | Drop-RGB `mAP@50` | Eval Corruption AUROC |
+| :--- | ---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `yolo11n-concat` | `3,796,066` | **`0.2040`** | **`0.0987`** | `0.3715` | `0.0732` | `0.0982` | `0.5000` |
+| `yolo11n-v3` (Add) | `3,745,789` | `0.0901` | `0.0317` | `0.3239` | `0.0371` | `0.0850` | `0.5000` |
+| **`yolo11n-v5` (Cat+SE)** | `4,334,642` | `0.1636` | `0.0792` | `0.3269` | **`0.1237` (`+69.0%`)** | **`0.1259` (`+28.2%`)** | **`0.9708`** |
+| `yolo26n-v4` (E2E) | `4,361,324` | `0.0633` | `0.0189` | `0.3611` | `0.0230` | `0.0546` | **`0.9933`** |
+| **`yolo26n-v5` (E2E)** | `4,564,452` | `0.0797` (`+25.9%`) | `0.0253` | **`0.3789`** | `0.0415` (`+80.4%`) | `0.0627` (`+14.8%`) | **`0.9809`** |
+
+- **Key Cycle-2 Breakthrough:** Replacing destructive element-wise addition (`V3/V4`) with **Reliability-Gated Concat + SE (`V5`)** boosts `yolo11n-v5` over naive `Concat` by **`+69.0%` on Corrupt+Shift `mAP@50`** (`0.1237` vs `0.0732`) and **`+28.2%` on Drop-RGB `mAP@50`** (`0.1259` vs `0.0982`) while achieving **`0.9708` Eval Corruption AUROC**. On `YOLO26`, `V5` improves over `V4` across every accuracy metric (`+25.9%` clean, **`+80.4%` corrupt+shift**, **`+14.8%` drop-RGB**, highest recall `0.3789`).
+- **Trained ONNXRuntime Exports (`opset=17`, `320×320`, `FP32`, NMS-free `[1, 300, 6]`):**
+  - `yolo26n-v4`: `16.36 MB`, `max_abs_diff = 6.1e-5`, PyTorch `205.13 ms` → ORT **`35.46 ms` (`28.2 FPS`, `5.78×` speedup)**.
+  - `yolo26n-v5`: `16.35 MB`, PyTorch `350.11 ms` → ORT **`94.85 ms` (`3.69×` speedup)**, `onnx.checker` **PASS**.
+- **20-Sequence Multi-Target Crossing Tracker Benchmark (`benchmark_tracker.py`, smoke/glare bursts):**
+  - IoU-only (`ByteTrack`-style): `MOTA = 0.6443`, `IDF1 = 0.5029`, `IDSW = 493`, `FN = 3676`
+  - Unweighted Appearance: `MOTA = 0.6681`, `IDF1 = 0.5359`, `IDSW = 394`, `FN = 3560`
+  - `UncertaintyAwareRGBTTracker V1` (EMA gating): `MOTA = 0.6712`, **`IDF1 = 0.6584`**, `IDSW = 511`, `FN = 3373`
+  - **`UncertaintyAwareRGBTTracker V2` (+Uncertainty-Attenuated Cost):** **`MOTA = 0.6923`**, `IDF1 = 0.6393` (`+10.34 pp` vs unweighted), **`IDSW = 341` (`-13.5%` vs unweighted, `-33.3%` vs V1)**, **`FP = 1557`**, **`FN = 3271`**!
+
+![Cycle-2 M3FD_RGBT Robustness Ablation and Uncertainty-Aware Tracker V2](assets/figures/m3fd_ablation_and_tracker.png)
+
 - **Full Detection Training, Export & Tracker CLIs:** [train_yolo26_rgbt.py](train_yolo26_rgbt.py), [export_yolo26_onnx.py](export_yolo26_onnx.py), and [benchmark_tracker.py](benchmark_tracker.py). Full details in [docs/RESEARCH_CRITIQUE_2026.md](docs/RESEARCH_CRITIQUE_2026.md).
 
 ## Repository Structure

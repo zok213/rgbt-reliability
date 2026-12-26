@@ -106,9 +106,9 @@ class GatedDetectionLoss(nn.Module):
         g_t_rgb = (g_t_rgb / g_sum).to(dtype=loss.dtype)
         g_t_ir = (g_t_ir / g_sum).to(dtype=loss.dtype)
 
-        from ultralytics.nn.modules.block import GatedSpatialFusion_V3, GatedSpatialFusion_V4
+        from ultralytics.nn.modules.block import GatedSpatialFusion_V3, GatedSpatialFusion_V4, GatedSpatialFusion_V5
 
-        fusion_types = (GatedSpatialFusion_V3, GatedSpatialFusion_V4)
+        fusion_types = (GatedSpatialFusion_V3, GatedSpatialFusion_V4, GatedSpatialFusion_V5)
         modules = list(self.model.modules() if hasattr(self.model, "modules") else self.model.model.modules())
 
         gate_loss = torch.zeros((), device=loss.device, dtype=loss.dtype)
@@ -122,7 +122,7 @@ class GatedDetectionLoss(nn.Module):
                     continue
                 gw = getattr(m, "active_gate_weights", None)
                 if gw is not None:
-                    if isinstance(m, GatedSpatialFusion_V4):
+                    if isinstance(m, (GatedSpatialFusion_V4, GatedSpatialFusion_V5)):
                         H, W = gw.shape[-2:]
                         t_rgb, t_ir = self._rgb_targets(rgb_imgs, H, W, loss.dtype)
                         l_rgb = F.mse_loss(gw[:, 0:1].to(dtype=loss.dtype), t_rgb)

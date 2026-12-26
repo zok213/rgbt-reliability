@@ -33,7 +33,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "YOLOv11-RGBT"))
 
 from gate_supervision import GatedDetectionLoss
-from ultralytics.nn.modules.block import GatedSpatialFusion_V3, GatedSpatialFusion_V4
+from ultralytics.nn.modules.block import GatedSpatialFusion_V3, GatedSpatialFusion_V4, GatedSpatialFusion_V5
 from ultralytics.nn.tasks import DetectionModel
 from ultralytics.utils.ops import non_max_suppression
 from ultralytics.utils.yolo26_components import MuSGD, ProgE2EDetectLoss
@@ -41,7 +41,9 @@ from ultralytics.utils.yolo26_components import MuSGD, ProgE2EDetectLoss
 VARIANT_CONFIGS = {
     "yolo11n-concat": ("YOLOv11-RGBT/ultralytics/cfg/models/11-RGBT/yolo11-RGBT-midfusion.yaml", "n", 4),
     "yolo11n-v3": ("YOLOv11-RGBT/ultralytics/cfg/models/11-RGBT/yolo11x-RGBT-gated-v3.yaml", "n", 4),
+    "yolo11n-v5": ("YOLOv11-RGBT/ultralytics/cfg/models/11-RGBT/yolo11-RGBT-v5.yaml", "n", 4),
     "yolo26n-v4": ("YOLOv11-RGBT/ultralytics/cfg/models/26/yolo26-RGBT-v4.yaml", "n", 4),
+    "yolo26n-v5": ("YOLOv11-RGBT/ultralytics/cfg/models/26/yolo26-RGBT-v5.yaml", "n", 4),
     "yolo26s-v4": ("YOLOv11-RGBT/ultralytics/cfg/models/26/yolo26-RGBT-v4.yaml", "s", 4),
     "yolo26n-v4-6c": ("YOLOv11-RGBT/ultralytics/cfg/models/26/yolo26-RGBT-v4-6c.yaml", "n", 6),
 }
@@ -266,7 +268,7 @@ def run_eval(model, loader, device, nc: int, imgsz: int, mode: str = "clean", co
 
         if mode == "corrupt_shift":
             for m in model.modules():
-                if isinstance(m, GatedSpatialFusion_V4) and getattr(m, "active_unc_maps", None) is not None:
+                if isinstance(m, (GatedSpatialFusion_V4, GatedSpatialFusion_V5)) and getattr(m, "active_unc_maps", None) is not None:
                     um = m.active_unc_maps[:, 0:1].cpu().numpy()  # (B, 1, fh, fw)
                     fh, fw = um.shape[-2:]
                     lbl = np.zeros_like(um)
@@ -307,7 +309,7 @@ def build_model(variant: str, nc: int, device: str) -> DetectionModel:
     model = DetectionModel(d, ch=ch, nc=nc, verbose=False).to(device)
     model.args = SimpleNamespace(box=7.5, cls=0.5, dfl=1.5)
     for m in model.modules():
-        if isinstance(m, (GatedSpatialFusion_V3, GatedSpatialFusion_V4)):
+        if isinstance(m, (GatedSpatialFusion_V3, GatedSpatialFusion_V4, GatedSpatialFusion_V5)):
             m.export_gates = True
     return model
 
@@ -402,7 +404,7 @@ def main():
                 extra_u = torch.zeros((), device=device)
                 n_u = 0
                 for m in model.modules():
-                    if isinstance(m, GatedSpatialFusion_V4) and getattr(m, "active_log_vars", None) is not None:
+                    if isinstance(m, (GatedSpatialFusion_V4, GatedSpatialFusion_V5)) and getattr(m, "active_log_vars", None) is not None:
                         lv_r = m.active_log_vars[:, 0:1].float()
                         cm = F.interpolate(corrupt_mask, size=lv_r.shape[-2:], mode="nearest")
                         u_tgt = torch.where(cm > 0.5, torch.full_like(lv_r, 2.0), torch.full_like(lv_r, -1.0))

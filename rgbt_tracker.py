@@ -132,6 +132,7 @@ class UncertaintyAwareRGBTTracker:
         unc_r_scale: float = 4.0,
         base_ema_alpha: float = 0.35,
         unc_ema_beta: float = 3.0,
+        unc_match_beta: float = 2.5,
     ):
         self.high_thresh = high_thresh
         self.low_thresh = low_thresh
@@ -142,6 +143,7 @@ class UncertaintyAwareRGBTTracker:
         self.unc_r_scale = unc_r_scale
         self.base_ema_alpha = base_ema_alpha
         self.unc_ema_beta = unc_ema_beta
+        self.unc_match_beta = unc_match_beta
 
         self._next_id = 1
         self.tracks: list[_Track] = []
@@ -237,6 +239,7 @@ class UncertaintyAwareRGBTTracker:
         boxes: np.ndarray,
         embeddings: Optional[np.ndarray],
         use_app: bool,
+        det_uncs: Optional[np.ndarray] = None,
     ) -> np.ndarray:
         t_boxes = np.stack([self.tracks[i].box_xyxy for i in track_indices], axis=0)
         iou_cost = 1.0 - _iou_matrix(t_boxes, boxes)
@@ -249,7 +252,11 @@ class UncertaintyAwareRGBTTracker:
 
         t_embs = np.stack([self.tracks[i].embedding for i in track_indices], axis=0)
         app_cost = _cosine_dist_matrix(t_embs, embeddings)
-        return (1.0 - self.app_weight) * iou_cost + self.app_weight * app_cost
+        if det_uncs is not None and self.unc_match_beta > 0.0:
+            eff_w = (self.app_weight * np.exp(-self.unc_match_beta * np.maximum(0.0, det_uncs)))[None, :]
+        else:
+            eff_w = self.app_weight
+        return (1.0 - eff_w) * iou_cost + eff_w * app_cost
 
     def update(
         self,
@@ -294,6 +301,7 @@ class UncertaintyAwareRGBTTracker:
                 boxes[high_idx],
                 None if embs is None else embs[high_idx],
                 use_app=True,
+                det_uncs=uncertainties[high_idx],
             )
             matches_hi, unmatched_t_local, unmatched_d_local = _linear_assign(cost_hi, self.iou_cost_thresh)
             for ti_l, di_l in matches_hi:

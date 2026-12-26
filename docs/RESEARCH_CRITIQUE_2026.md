@@ -154,3 +154,34 @@ Adding the zero-init gated complementary residual branch (`comp_conv` + `comp_ga
 | **`UncertaintyAwareRGBTTracker`** | **`0.6712`** | **`0.6584`** | `511` | **`3373`** |
 
 Uncertainty-gated Kalman `R` + exponential EMA prototype protection raised **`IDF1` by `+12.25 pp`** over unweighted appearance (`+15.55 pp` over IoU-only) and achieved the best `MOTA` and lowest `FN` under smoke/glare bursts, with a modest increase in transient crossing `IDSW` (`394 → 511`).
+
+
+---
+
+## 8. Cycle 2 Breakthrough: `GatedSpatialFusion_V5` (`Reliability-Gated Concat + SE`) & Tracker `V2`
+
+### Hypothesis & Debate
+Cycle 1 revealed that `V3`/`V4` collapsed `2C → C` via element-wise addition (`w_rgb * F_rgb + w_ir * F_ir`), losing modality-specific channels and hurting cold-start precision vs. `Concat`. **Hypothesis:** Preserve full uncollided `2C` channels via unit-gain reliability modulation (`rgb_mod = F_rgb * 2 w_rgb * c_rgb`, `ir_mod = F_ir_eff * 2 w_ir * c_ir`), concatenate, project with Kaiming `Conv1x1`, and recalibrate with a lightweight Squeeze-Excitation (`SE`) gate.
+
+### Complete 5-Model Real `Frencis/M3FD_RGBT` Benchmark (`240` train / `80` val 4ch TIFF, `320×320`, `15` epochs, `AdamW`, `MX550`)
+
+| Model | Params | Clean `mAP@50` | `mAP@50:95` | Recall | Corrupt+Shift `mAP@50` | Drop-RGB `mAP@50` | Eval Corruption AUROC |
+| :--- | ---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `yolo11n-concat` | `3,796,066` | **`0.2040`** | **`0.0987`** | `0.3715` | `0.0732` | `0.0982` | `0.5000` |
+| `yolo11n-v3` (Add) | `3,745,789` | `0.0901` | `0.0317` | `0.3239` | `0.0371` | `0.0850` | `0.5000` |
+| **`yolo11n-v5` (Cat+SE)** | `4,334,642` | `0.1636` | `0.0792` | `0.3269` | **`0.1237`** | **`0.1259`** | **`0.9708`** |
+| `yolo26n-v4` (E2E) | `4,361,324` | `0.0633` | `0.0189` | `0.3611` | `0.0230` | `0.0546` | **`0.9933`** |
+| **`yolo26n-v5` (E2E)** | `4,564,452` | `0.0797` | `0.0253` | **`0.3789`** | `0.0415` | `0.0627` | **`0.9809`** |
+
+- **`yolo11n-v5` vs `yolo11n-concat`:** **`+69.0%` Corrupt+Shift `mAP@50`**, **`+28.2%` Drop-RGB `mAP@50`**, **`0.9708` AUROC** (vs `0.5000`), and **`+81.6%` clean `mAP@50` vs `V3`**.
+- **`yolo26n-v5` vs `yolo26n-v4`:** **`+25.9%` clean**, **`+80.4%` Corrupt+Shift**, **`+14.8%` Drop-RGB**, and highest overall Recall (`0.3789`).
+
+### Tracker `V2` (Uncertainty-Attenuated Matching Cost)
+| Tracker | `MOTA` | `IDF1` | `IDSW` | `FP` | `FN` |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| IoU-only (`ByteTrack`-style) | `0.6443` | `0.5029` | `493` | `1806` | `3676` |
+| Unweighted Appearance | `0.6681` | `0.5359` | `394` | `1622` | `3560` |
+| `UncertaintyAware V1` (EMA only) | `0.6712` | **`0.6584`** | `511` | `1640` | `3373` |
+| **`UncertaintyAware V2` (+Cost)** | **`0.6923`** | `0.6393` | **`341`** | **`1557`** | **`3271`** |
+
+Adding `eff_w = app_weight * exp(-unc_match_beta * unc)` swept **best `MOTA` (`0.6923`), lowest `IDSW` (`341`, `-13.5%` vs unweighted / `-33.3%` vs V1), lowest `FP` (`1557`), and lowest `FN` (`3271`)**.

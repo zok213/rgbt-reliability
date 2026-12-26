@@ -118,6 +118,7 @@ def export_and_verify(
 def main():
     p = argparse.ArgumentParser(description="Export YOLO26-RGBT-V4 to ONNX and verify parity/latency.")
     p.add_argument("--scale", default="n", choices=["n", "s", "m", "l", "x"])
+    p.add_argument("--fusion", default="v4", choices=["v4", "v5"])
     p.add_argument("--ch", type=int, default=4, choices=[4, 6])
     p.add_argument("--nc", type=int, default=6)
     p.add_argument("--imgsz", type=int, default=640)
@@ -126,7 +127,7 @@ def main():
     p.add_argument("--json-out", type=Path, default=None)
     args = p.parse_args()
 
-    cfg_name = "yolo26-RGBT-v4-6c.yaml" if args.ch == 6 else "yolo26-RGBT-v4.yaml"
+    cfg_name = "yolo26-RGBT-v4-6c.yaml" if args.ch == 6 else f"yolo26-RGBT-{args.fusion}.yaml"
     cfg_path = ROOT / "YOLOv11-RGBT" / "ultralytics" / "cfg" / "models" / "26" / cfg_name
     report = export_and_verify(
         cfg_path=cfg_path,

@@ -122,3 +122,17 @@ v_m = \mathrm{softplus}\!\big(\mathrm{clamp}(\log \hat{\sigma}_m^2, -4, 4)\big),
 ```math
 R_k = R_{\mathrm{base}} \cdot (1 + \kappa_R \, u_k), \qquad \alpha_k = \alpha_0 \exp(-\beta \, u_k)
 ```
+
+
+### 6. `GatedSpatialFusion_V5` (`Reliability-Gated Concat + SE`) & Tracker `V2`
+```math
+\tilde{F}_{\mathrm{RGB}} = (2 \hat{w}_{\mathrm{RGB}} \odot c_{\mathrm{RGB}}) \odot F_{\mathrm{RGB}}, \qquad \tilde{F}_{\mathrm{IR}} = (2 \hat{w}_{\mathrm{IR}} \odot c_{\mathrm{IR}}) \odot F_{\mathrm{IR}}^{\mathrm{eff}}
+```
+
+```math
+Y = \mathrm{Conv}_{1\times 1}\!\big([\tilde{F}_{\mathrm{RGB}},\, \tilde{F}_{\mathrm{IR}}]\big), \qquad F_{\mathrm{fused}} = Y \odot \sigma\!\big(W_2\,\mathrm{SiLU}(W_1\,\mathrm{GAP}(Y))\big)
+```
+
+```math
+C_{\mathrm{match}}(t, d) = \big(1 - \omega(u_d)\big)\,C_{\mathrm{IoU}}(t, d) + \omega(u_d)\,C_{\mathrm{cos}}(t, d), \qquad \omega(u_d) = \omega_0 \exp(-\beta_m u_d)
+```

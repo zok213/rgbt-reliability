@@ -58,3 +58,14 @@ Model configs:
 - Replaces `GatedSpatialFusion_V3` with `GatedSpatialFusion_V4` at `P3/8` (`L25`), `P4/16` (`L26`), and `P5/32` (`L27`).
 - Configures `Detect` (`L40`) with `end2end=True` (dual `one2many` / `one2one` heads for NMS-free inference) and `reg_max=1` (DFL-free direct LTRB regression).
 - Pairs with `STALAssigner`, `ProgE2EDetectLoss`, and `MuSGD` in `YOLOv11-RGBT/ultralytics/utils/yolo26_components.py`, and `UncertaintyAwareRGBTTracker` in `rgbt_tracker.py`.
+
+
+---
+
+## Upgrade: `GatedSpatialFusion_V5` (`Reliability-Gated Concat + SE`)
+
+Configs:
+- `YOLOv11-RGBT/ultralytics/cfg/models/11-RGBT/yolo11-RGBT-v5.yaml` (`one2many` Detect, apples-to-apples counterpart to `yolo11-RGBT-midfusion.yaml`)
+- `YOLOv11-RGBT/ultralytics/cfg/models/26/yolo26-RGBT-v5.yaml` (`end2end: True`, `reg_max: 1` with `nn.Softplus()`, `SPPF + C2PSA`)
+
+Replaces destructive `2C → C` element-wise addition with unit-gain spatial reliability modulation followed by full-channel `Concat`, `Conv1x1(2C → c2)`, and Squeeze-Excitation (`SE`) channel recalibration.

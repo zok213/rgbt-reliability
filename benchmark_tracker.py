@@ -175,9 +175,10 @@ def main():
 
     seqs = [generate_sequence(seed=100 + i, n_frames=args.n_frames) for i in range(args.n_seq)]
     configs = {
-        "iou_only_bytetrack_style": dict(high_thresh=0.45, low_thresh=0.15, app_weight=0.0, unc_r_scale=0.0, unc_ema_beta=0.0),
-        "unweighted_appearance": dict(high_thresh=0.45, low_thresh=0.15, app_weight=0.35, unc_r_scale=0.0, unc_ema_beta=0.0),
-        "uncertainty_aware_rgbt": dict(high_thresh=0.45, low_thresh=0.15, app_weight=0.35, unc_r_scale=4.0, unc_ema_beta=3.0),
+        "iou_only_bytetrack_style": dict(high_thresh=0.45, low_thresh=0.15, app_weight=0.0, unc_r_scale=0.0, unc_ema_beta=0.0, unc_match_beta=0.0),
+        "unweighted_appearance": dict(high_thresh=0.45, low_thresh=0.15, app_weight=0.35, unc_r_scale=0.0, unc_ema_beta=0.0, unc_match_beta=0.0),
+        "uncertainty_aware_v1": dict(high_thresh=0.45, low_thresh=0.15, app_weight=0.35, unc_r_scale=4.0, unc_ema_beta=3.0, unc_match_beta=0.0),
+        "uncertainty_aware_v2": dict(high_thresh=0.45, low_thresh=0.15, app_weight=0.35, unc_r_scale=4.0, unc_ema_beta=3.0, unc_match_beta=2.5),
     }
     res = {"n_sequences": args.n_seq, "n_frames_per_seq": args.n_frames, "trackers": {}}
     for name, kw in configs.items():

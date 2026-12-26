@@ -54,7 +54,7 @@ __all__ = (
     "SCDown",
     "TorchVision",
     "CrossAttentionShared","CrossMLCA","TensorSelector","CrossMLCAv2",
-    "GatedSpatialFusion","GatedSpatialFusion_V3","GatedSpatialFusion_V4",
+    "GatedSpatialFusion","GatedSpatialFusion_V3","GatedSpatialFusion_V4","GatedSpatialFusion_V5",
     'DiverseBranchBlock', 'WideDiverseBranchBlock', 'DeepDiverseBranchBlock','FeaturePyramidAggregationAttention','RecursionDiverseBranchBlock',
     "C3k2_DeepDBB","C3k2_DBB","C3k2_WDBB",'C2f_DeepDBB','C2f_WDBB','C2f_DBB','C3k_RDBB','C2f_RDBB','C3k2_RDBB',
     'ConvNormLayer', 'BasicBlock', 'BottleNeck', 'Blocks',
@@ -2050,6 +2050,166 @@ class GatedSpatialFusion_V4(nn.Module):
         comp_res = self.comp_conv(torch.cat([rgb_part, ir_eff], dim=1))
         fused = rgb_part * w_rgb + ir_eff * w_ir + self.comp_gamma * gate_rel * comp_res
         return self.conv(fused)
+
+
+class GatedSpatialFusion_V5(GatedSpatialFusion_V4):
+    """
+    GatedSpatialFusion V5 (Reliability-Gated Concat + SE Channel Fusion).
+
+    Hypothesis (Cycle-2): V3/V4 collapsed RGB and IR (2C -> C) via element-wise
+    addition (w_rgb * F_rgb + w_ir * F_ir), discarding modality-specific channels
+    and starving gradients during early/low-data training compared to Concat.
+
+    V5 preserves ALL V4 reliability sensors (bounded residual flow alignment,
+    shared-space correspondence reliability gate, deterministic spatial aleatoric
+    log-variance heads active in train & eval, spatial [luminance, contrast] prior)
+    but avoids destructive addition:
+      rgb_mod = F_rgb * (2 * w_rgb) * c_rgb       # unit gain (1.0) at 0.5/0.5 init
+      ir_mod  = F_ir_eff * (2 * w_ir) * c_ir      # unit gain (1.0) at 0.5/0.5 init
+      fused   = SE(Conv1x1(Concat([rgb_mod, ir_mod])))
+    """
+
+    def __init__(
+        self,
+        c1,
+        c2=None,
+        dropout_prob=0.25,
+        with_illum=True,
+        max_shift_px=8.0,
+        use_align=True,
+    ):
+        c2 = c2 or c1
+        super().__init__(
+            c1=c1,
+            c2=c2,
+            dropout_prob=dropout_prob,
+            with_illum=with_illum,
+            max_shift_px=max_shift_px,
+            use_align=use_align,
+        )
+        # Preserve full uncollided 2C -> c2 projection (standard Kaiming init)
+        self.proj_cat = Conv(c1, c2, 1)
+        se_mid = max(c2 // 8, 8)
+        self.se = nn.Sequential(
+            nn.AdaptiveAvgPool2d(1),
+            nn.Conv2d(c2, se_mid, 1),
+            nn.SiLU(),
+            nn.Conv2d(se_mid, c2, 1),
+            nn.Sigmoid(),
+        )
+        # Zero-init SE output bias to ~+1.0 (sigmoid ~ 0.73) for clean initial gradient flow
+        nn.init.zeros_(self.se[3].weight)
+        nn.init.constant_(self.se[3].bias, 1.0)
+
+    def forward(self, x, rgb_image=None):
+        if isinstance(x, list):
+            rgb_part, ir_part = x[0].clone(), x[1].clone()
+        else:
+            rgb_part, ir_part = x.chunk(2, dim=1)
+            rgb_part = rgb_part.clone()
+            ir_part = ir_part.clone()
+
+        B, C, H, W = rgb_part.shape
+
+        # Stochastic modality dropout during training with learnable tokens
+        drop_mask = None
+        if self.training and self.dropout_prob > 0:
+            drop_rgb = torch.rand(1).item() < self.dropout_prob
+            drop_ir = torch.rand(1).item() < self.dropout_prob
+            if drop_rgb and drop_ir:
+                if torch.rand(1).item() < 0.5:
+                    drop_rgb = False
+                else:
+                    drop_ir = False
+            if drop_rgb:
+                rgb_part = self.E_rgb.expand(B, C, H, W).clone()
+            if drop_ir:
+                ir_part = self.E_ir.expand(B, C, H, W).clone()
+            drop_mask = torch.tensor(
+                [[1.0 if drop_rgb else 0.0, 1.0 if drop_ir else 0.0]],
+                device=rgb_part.device,
+                dtype=rgb_part.dtype,
+            ).expand(B, 2)
+
+        # 1. Bounded residual flow alignment + shared-space correspondence reliability gate
+        flow_norm = None
+        rel_map = None
+        if self.use_align:
+            raw_flow = self.flow_conv(torch.cat([rgb_part, ir_part], dim=1))
+            dx = (self.max_shift_px / max(W, 1)) * 2.0 * torch.tanh(raw_flow[:, 0:1])
+            dy = (self.max_shift_px / max(H, 1)) * 2.0 * torch.tanh(raw_flow[:, 1:2])
+            flow_norm = torch.cat([dx, dy], dim=1)
+            grid = (self._build_base_grid(B, H, W, ir_part.device, ir_part.dtype) + flow_norm.permute(0, 2, 3, 1)).to(
+                dtype=ir_part.dtype
+            )
+            ir_aligned = F.grid_sample(
+                ir_part, grid, mode="bilinear", padding_mode="border", align_corners=False
+            )
+            p_rgb = self.sim_proj_rgb(rgb_part)
+            p_ir = self.sim_proj_ir(ir_aligned)
+            cos_sim = F.cosine_similarity(p_rgb, p_ir, dim=1, eps=1e-6).unsqueeze(1)
+            l1_diff = (p_rgb - p_ir).abs().mean(dim=1, keepdim=True)
+            rel_map = self.rel_conv(torch.cat([cos_sim, l1_diff], dim=1))
+            ir_eff = rel_map * ir_aligned + (1.0 - rel_map) * ir_part
+        else:
+            ir_eff = ir_part
+
+        # 2. Deterministic spatial aleatoric uncertainty (active in train & eval)
+        log_var_rgb = torch.clamp(self.unc_rgb(rgb_part), min=-4.0, max=4.0)
+        log_var_ir = torch.clamp(self.unc_ir(ir_eff), min=-4.0, max=4.0)
+        var_rgb = F.softplus(log_var_rgb)
+        var_ir = F.softplus(log_var_ir)
+        c_rgb = torch.exp(-self.unc_scale_rgb.abs() * var_rgb)
+        c_ir = torch.exp(-self.unc_scale_ir.abs() * var_ir)
+
+        # 3. Spatial illumination & local-contrast prior map
+        if self.with_illum and rgb_image is not None:
+            illum_map = self._compute_spatial_illum(rgb_image, H, W, rgb_part.dtype)
+        else:
+            illum_map = torch.full((B, 1, H, W), 0.5, device=rgb_part.device, dtype=rgb_part.dtype)
+
+        # 4. Spatial gating (normalized w_rgb + w_ir = 1; 2*w_m gives unit gain at neutral init)
+        gate = torch.softmax(self.gate_conv(torch.cat([rgb_part, ir_eff], dim=1)), dim=1)
+        illum_scale = self.illum_scale.clamp(0.0, 1.0)
+        w_rgb = gate[:, 0:1] * c_rgb * illum_map
+        w_ir = gate[:, 1:2] * c_ir * (1.0 - illum_map * illum_scale)
+        if rel_map is not None:
+            w_ir = w_ir * (0.5 + 0.5 * rel_map)
+        total = w_rgb + w_ir + 1e-6
+        w_rgb = w_rgb / total
+        w_ir = w_ir / total
+
+        if getattr(self, "export_gates", False):
+            gw = torch.cat([w_rgb, w_ir], dim=1)
+            um = torch.cat([var_rgb, var_ir], dim=1)
+            lv = torch.cat([log_var_rgb, log_var_ir], dim=1)
+            if self.training:
+                self.active_gate_weights = gw
+                self.active_unc_maps = um
+                self.active_log_vars = lv
+                self.active_drop_mask = drop_mask
+                self.active_flow = flow_norm
+                self.active_reliability = rel_map
+            else:
+                self.active_gate_weights = gw.detach()
+                self.active_unc_maps = um.detach()
+                self.active_log_vars = lv.detach()
+                self.active_drop_mask = None
+                self.active_flow = flow_norm.detach() if flow_norm is not None else None
+                self.active_reliability = rel_map.detach() if rel_map is not None else None
+        else:
+            self.active_gate_weights = None
+            self.active_unc_maps = None
+            self.active_log_vars = None
+            self.active_drop_mask = None
+            self.active_flow = None
+            self.active_reliability = None
+
+        # 5. Reliability-Gated Concatenation (zero destructive channel addition) + SE
+        rgb_mod = rgb_part * (2.0 * w_rgb) * c_rgb
+        ir_mod = ir_eff * (2.0 * w_ir) * c_ir
+        y = self.proj_cat(torch.cat([rgb_mod, ir_mod], dim=1))
+        return y * self.se(y)
 
 
 

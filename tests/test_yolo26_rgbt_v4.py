@@ -222,3 +222,40 @@ def test_uncertainty_aware_rgbt_tracker_prototype_protection():
         uncertainties=np.array([0.1]),
     )
     assert len(out3) == 1 and out3[0]["track_id"] == tid
+
+
+def test_v5_reliability_gated_concat_and_tracker_v2():
+    import yaml
+    from ultralytics.nn.modules.block import GatedSpatialFusion_V5
+
+    torch.manual_seed(7)
+    m = GatedSpatialFusion_V5(c1=64, c2=32, dropout_prob=0.0, with_illum=True)
+    m.export_gates = True
+    m.eval()
+    rgb_f = torch.randn(1, 32, 16, 16)
+    ir_f = torch.randn(1, 32, 16, 16)
+    rgb_img = torch.rand(1, 3, 128, 128)
+    with torch.no_grad():
+        out = m([rgb_f, ir_f], rgb_image=rgb_img)
+    assert out.shape == (1, 32, 16, 16)
+    assert m.active_unc_maps is not None and (m.active_unc_maps > 0).all()
+
+    # Check yolo11-RGBT-v5 and yolo26-RGBT-v5 build & forward cleanly
+    for cfg_rel, e2e in [
+        ("YOLOv11-RGBT/ultralytics/cfg/models/11-RGBT/yolo11-RGBT-v5.yaml", False),
+        ("YOLOv11-RGBT/ultralytics/cfg/models/26/yolo26-RGBT-v5.yaml", True),
+    ]:
+        d = yaml.safe_load((ROOT / cfg_rel).read_text(encoding="utf-8"))
+        d["scale"], d["ch"] = "n", 4
+        det = DetectionModel(d, ch=4, nc=6, verbose=False).eval()
+        assert bool(getattr(det.model[-1], "end2end", False)) is e2e
+        with torch.no_grad():
+            y = det(torch.rand(1, 4, 160, 160))
+        assert y is not None
+
+    # Tracker V2 uncertainty-attenuated matching cost lowers reliance on corrupted embeddings
+    t = UncertaintyAwareRGBTTracker(app_weight=0.35, unc_match_beta=2.5)
+    t.update(np.array([[10, 10, 50, 50]]), np.array([0.9]), uncertainties=np.array([0.0]), embeddings=np.array([[1.0, 0.0]]))
+    c_clean = t._build_cost([0], np.array([[10, 10, 50, 50]]), np.array([[0.0, 1.0]]), use_app=True, det_uncs=np.array([0.0]))[0, 0]
+    c_unc = t._build_cost([0], np.array([[10, 10, 50, 50]]), np.array([[0.0, 1.0]]), use_app=True, det_uncs=np.array([1.5]))[0, 0]
+    assert c_unc < c_clean, f"Expected corrupted embedding penalty to attenuate under high uncertainty: clean={c_clean}, unc={c_unc}"
