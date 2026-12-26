@@ -419,6 +419,31 @@ def set_fusion_dropout(model: nn.Module, p: float) -> None:
             m.dropout_prob = float(p)
 
 
+def compute_align_weight(
+    epoch: int,
+    total_epochs: int,
+    base_weight: float,
+    schedule: str = "cosine",
+    min_ratio: float = 0.05,
+    hold_frac: float = 0.20,
+) -> float:
+    """Compute epoch-scheduled self-supervised registration loss weight (L_align).
+
+    - ``constant`` returns ``base_weight`` for all epochs.
+    - ``cosine`` holds ``base_weight`` for the first ``hold_frac`` of training
+      so ``flow_conv`` locks onto sub-pixel shifts, then cosine-decays to
+      ``base_weight * min_ratio`` so later epochs recover Clean/Drop-RGB mAP.
+    """
+    if base_weight <= 0.0 or schedule == "constant":
+        return float(base_weight)
+    p = epoch / max(total_epochs - 1, 1)
+    if p <= hold_frac:
+        return float(base_weight)
+    q = (p - hold_frac) / max(1.0 - hold_frac, 1e-8)
+    factor = min_ratio + (1.0 - min_ratio) * 0.5 * (1.0 + math.cos(math.pi * q))
+    return float(base_weight * factor)
+
+
 def build_model(variant: str, nc: int, device: str) -> DetectionModel:
     rel_yaml, scale, ch = VARIANT_CONFIGS[variant]
     d = yaml.safe_load((ROOT / rel_yaml).read_text(encoding="utf-8"))
@@ -454,6 +479,9 @@ def main():
     p.add_argument("--gate-loss-weight", type=float, default=0.02, help="Auxiliary illumination gate loss weight.")
     p.add_argument("--shift-range", type=int, default=4, help="Max synthetic IR pixel shift [-range, +range] during corrupt_aug.")
     p.add_argument("--align-loss-weight", type=float, default=0.0, help="Self-supervised cross-modal registration loss weight (L_align) on flow_conv.")
+    p.add_argument("--align-schedule", default="cosine", choices=["constant", "cosine"], help="Schedule for L_align loss weight across epochs.")
+    p.add_argument("--align-min-ratio", type=float, default=0.05, help="Final ratio of base L_align weight under cosine decay.")
+    p.add_argument("--align-hold-frac", type=float, default=0.20, help="Initial fraction of epochs holding full L_align weight before cosine decay.")
     p.add_argument("--out-dir", type=Path, default=Path("runs/rgbt_exp"))
     args = p.parse_args()
 
@@ -508,6 +536,14 @@ def main():
         for g in opt.param_groups:
             g["lr"] = cur_lr
 
+        cur_align_w = compute_align_weight(
+            epoch=epoch,
+            total_epochs=args.epochs,
+            base_weight=args.align_loss_weight,
+            schedule=args.align_schedule,
+            min_ratio=args.align_min_ratio,
+            hold_frac=args.align_hold_frac,
+        )
         model.train()
         ep_loss = 0.0
         n_steps = 0
@@ -570,7 +606,7 @@ def main():
             if n_u > 0:
                 loss = loss + 0.25 * (extra_u / n_u)
             if n_align > 0:
-                loss = loss + args.align_loss_weight * (extra_align / n_align)
+                loss = loss + cur_align_w * (extra_align / n_align)
             if not torch.isfinite(loss):
                 continue
             loss.backward()
@@ -580,7 +616,12 @@ def main():
             n_steps += 1
 
         mean_loss = ep_loss / max(1, n_steps)
-        row = {"epoch": epoch + 1, "loss": round(mean_loss, 4), "lr": round(cur_lr, 6)}
+        row = {
+            "epoch": epoch + 1,
+            "loss": round(mean_loss, 4),
+            "lr": round(cur_lr, 6),
+            "align_w": round(cur_align_w, 4),
+        }
         if (epoch + 1) in {args.epochs, max(1, args.epochs // 2)} or (epoch + 1) % 5 == 0:
             m_clean = run_eval(model, va_loader, device, args.nc, args.imgsz, mode="clean")
             row["val_mAP50"] = m_clean["mAP50"]
@@ -620,6 +661,9 @@ def main():
         "gate_loss_weight": args.gate_loss_weight,
         "shift_range": args.shift_range,
         "align_loss_weight": args.align_loss_weight,
+        "align_schedule": args.align_schedule,
+        "align_min_ratio": args.align_min_ratio,
+        "align_hold_frac": args.align_hold_frac,
         "elapsed_s": round(time.perf_counter() - t0, 1),
         "clean": clean_res,
         "clean_o2m": clean_o2m_res,

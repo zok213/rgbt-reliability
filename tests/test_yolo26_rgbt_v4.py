@@ -435,3 +435,108 @@ def test_visualize_gates_v5_and_export_naming(tmp_path):
     out_png = tmp_path / "v5_gates.png"
     summary = visualize_gates(model, save_path=str(out_png), brightness=0.15)
     assert len(summary) == 3 and out_png.exists()
+
+
+def test_compute_align_weight_cosine_and_constant():
+    from tools.train import compute_align_weight
+
+    # Constant schedule never decays
+    assert compute_align_weight(0, 20, 5.0, schedule="constant") == 5.0
+    assert compute_align_weight(19, 20, 5.0, schedule="constant") == 5.0
+    assert compute_align_weight(5, 20, 0.0, schedule="cosine") == 0.0
+
+    # Cosine holds during hold_frac, then decays monotonically to base * min_ratio
+    w0 = compute_align_weight(0, 21, 4.0, schedule="cosine", min_ratio=0.1, hold_frac=0.2)
+    w_hold = compute_align_weight(4, 21, 4.0, schedule="cosine", min_ratio=0.1, hold_frac=0.2)
+    w_mid = compute_align_weight(12, 21, 4.0, schedule="cosine", min_ratio=0.1, hold_frac=0.2)
+    w_end = compute_align_weight(20, 21, 4.0, schedule="cosine", min_ratio=0.1, hold_frac=0.2)
+    assert abs(w0 - 4.0) < 1e-8
+    assert abs(w_hold - 4.0) < 1e-8
+    assert w_end < w_mid < w_hold
+    assert abs(w_end - 0.4) < 1e-6
+
+
+def test_coarse_rgbt_registrar_recovers_large_affine_and_homography():
+    import cv2
+    from benchmarks.benchmark_registration import _corner_rmse_from_homographies, _to_3x3
+    from rgbt_core.registration import CoarseRGBTRegistrar
+
+    # Build a rich synthetic cross-modal pair with INVERTED thermal polarity
+    h, w = 240, 240
+    canvas = np.zeros((h, w), dtype=np.float32)
+    cv2.rectangle(canvas, (35, 45), (95, 125), 0.9, -1)
+    cv2.circle(canvas, (165, 85), 32, 0.85, -1)
+    cv2.rectangle(canvas, (80, 150), (190, 205), 0.75, -1)
+    cv2.line(canvas, (20, 210), (210, 30), 0.65, 4)
+    cv2.GaussianBlur(canvas, (5, 5), 1.0, dst=canvas)
+    rgb = np.stack([canvas, canvas * 0.85, canvas * 0.7], axis=-1)
+    ir = 1.0 - canvas  # opposite contrast polarity
+
+    # 1. Large translation + scale + rotation affine warp
+    m_aff = cv2.getRotationMatrix2D((w * 0.5, h * 0.5), 4.0, 1.08).astype(np.float32)
+    m_aff[0, 2] += 18.0
+    m_aff[1, 2] -= 14.0
+    ir_aff = cv2.warpAffine(ir, m_aff, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    reg_aff = CoarseRGBTRegistrar(motion_model="affine")
+    res_aff = reg_aff.register(rgb, ir_aff)
+    assert res_aff.accepted is True, f"Affine registration rejected: {res_aff}"
+    assert res_aff.ncc_after > res_aff.ncc_before + 0.15
+    rmse_b = _corner_rmse_from_homographies(_to_3x3(m_aff), np.eye(3), h, w)
+    rmse_a = _corner_rmse_from_homographies(_to_3x3(m_aff), _to_3x3(res_aff.warp_matrix), h, w)
+    assert rmse_a < 3.0 and rmse_a < 0.25 * rmse_b, f"Expected >75% RMSE drop: {rmse_b:.2f} -> {rmse_a:.2f}"
+
+    # 2. Projective homography warp
+    src = np.array([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]], dtype=np.float32)
+    dst = src + np.array([[10, 6], [-8, 12], [9, -10], [-11, -5]], dtype=np.float32)
+    h_gt = cv2.getPerspectiveTransform(src, dst)
+    ir_hom = cv2.warpPerspective(ir, h_gt, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    reg_hom = CoarseRGBTRegistrar(motion_model="homography")
+    res_hom = reg_hom.register(rgb, ir_hom)
+    assert res_hom.accepted is True, f"Homography registration rejected: {res_hom}"
+    rmse_hb = _corner_rmse_from_homographies(h_gt, np.eye(3), h, w)
+    rmse_ha = _corner_rmse_from_homographies(h_gt, _to_3x3(res_hom.warp_matrix), h, w)
+    assert rmse_ha < 3.5 and rmse_ha < 0.30 * rmse_hb, f"Expected >70% homography RMSE drop: {rmse_hb:.2f} -> {rmse_ha:.2f}"
+
+    # 3. Safety fallback on blank IR
+    res_blank = reg_aff.register(rgb, np.zeros_like(ir))
+    assert res_blank.accepted is False and res_blank.reason == "low_edge_energy"
+
+
+def test_export_onnx_fp16_and_int8_qdq_smoke(tmp_path):
+    pytest.importorskip("onnx")
+    pytest.importorskip("onnxruntime")
+    from tools.export_onnx import export_and_verify
+
+    cfg_path = ROOT / "YOLOv11-RGBT" / "ultralytics" / "cfg" / "models" / "26" / "yolo26-RGBT-v5.yaml"
+    out_onnx = tmp_path / "yolo26n_v5_smoke.onnx"
+    rep = export_and_verify(
+        cfg_path=cfg_path,
+        scale="n",
+        fusion="v5",
+        ch=4,
+        nc=2,
+        imgsz=160,
+        output=out_onnx,
+        n_bench=1,
+        quantize="all",
+        calib_samples=2,
+    )
+    assert rep["onnx_checker_ok"] is True
+    q = rep["quantization"]
+    assert q["fp32"]["onnx_checker_ok"] is True
+    assert q["fp16"].get("onnx_checker_ok") is True, f"FP16 failed: {q['fp16']}"
+    assert q["int8_qdq"].get("onnx_checker_ok") is True, f"INT8 QDQ failed: {q['int8_qdq']}"
+
+
+def test_aggregate_multiseed_mean_std():
+    from tools.run_gpu_suite import aggregate_multiseed
+
+    runs = [
+        {"seed": 42, "clean": {"mAP50": 0.50, "mAP50_95": 0.30, "recall": 0.60}, "corrupt_shift": {"mAP50": 0.30, "corruption_auroc": 0.98}},
+        {"seed": 43, "clean": {"mAP50": 0.54, "mAP50_95": 0.32, "recall": 0.64}, "corrupt_shift": {"mAP50": 0.34, "corruption_auroc": 0.99}},
+        {"seed": 44, "clean": {"mAP50": 0.52, "mAP50_95": 0.31, "recall": 0.62}, "corrupt_shift": {"mAP50": 0.32, "corruption_auroc": 0.985}},
+    ]
+    agg = aggregate_multiseed(runs)
+    assert agg["n_seeds"] == 3
+    assert abs(agg["stats"]["clean.mAP50"]["mean"] - 0.52) < 1e-4
+    assert abs(agg["stats"]["clean.mAP50"]["std"] - 0.02) < 1e-4
