@@ -23,7 +23,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-          pip install numpy scipy opencv-python-headless pyyaml matplotlib timm efficientnet-pytorch einops thop pytest
+          pip install numpy scipy opencv-python-headless pyyaml matplotlib requests tqdm psutil timm efficientnet-pytorch einops thop pytest
 
       - name: Syntax check all tracked Python files
         run: |
