@@ -1,5 +1,5 @@
 """
-YOLO26-aligned training components for RGB-T detection in rgbt-track:
+YOLO26-aligned training components for RGB-T detection in rgbt-reliability:
 - STALAssigner: Small-Target-Aware Label Assignment (boosts positive anchor
   coverage for tiny aerial objects).
 - ProgE2EDetectLoss: Progressive Loss Balancing between one-to-many and
@@ -90,9 +90,10 @@ class ProgE2EDetectLoss:
     DFL-free (reg_max=1) YOLO26-RGBT architectures.
 
     Progressively shifts emphasis from the dense one-to-many branch early in
-    training to the NMS-free one-to-one branch late in training:
-        w_o2m(p) = 1.0 - 0.6 * p   (1.0 -> 0.4)
-        w_o2o(p) = 0.5 + 1.0 * p   (0.5 -> 1.5)
+    training to the NMS-free one-to-one branch late in training with constant
+    sum ``w_o2m + w_o2o = 2.0``:
+        w_o2m(p) = 1.4 - 0.8 * p   (1.4 -> 0.6)
+        w_o2o(p) = 0.6 + 0.8 * p   (0.6 -> 1.4)
     where p = clamp(epoch / max_epochs, 0, 1).
     """
 

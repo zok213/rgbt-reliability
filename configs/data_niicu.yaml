@@ -1,0 +1,10 @@
+# NIICU_RGBT Aerial UAV Dataset Configuration (1 class)
+# Relative to the repository root (override via CLI paths in tools/train.py)
+
+path: ./data/niicu_sub
+train: train/images
+val: val/images
+
+nc: 1
+names:
+  0: human

@@ -1,7 +1,7 @@
-# 2026 Research Critique & Upgrade Rationale (`rgbt-track`)
+# 2026 Research Critique & Upgrade Rationale (`rgbt-reliability`)
 
 **Date:** December 2026  
-**Scope:** Critical technical audit of `rgbt-track` (`GatedSpatialFusion_V3` on `YOLOv11-RGBT`) against the December 2026 RGB-T detection/tracking and `Ultralytics YOLO26` literature, documenting the implemented **V4 + `yolo26-RGBT-v4`** upgrade and remaining requirements for peer-reviewed publication.
+**Scope:** Critical technical audit of `rgbt-reliability` (formerly `rgbt-track`: `GatedSpatialFusion_V3` on `YOLOv11-RGBT`) against the December 2026 RGB-T detection/tracking and `Ultralytics YOLO26` literature, documenting the implemented **V4 + `yolo26-RGBT-v4`** upgrade and remaining requirements for peer-reviewed publication.
 
 ---
 
@@ -15,7 +15,7 @@
 | **Misalignment Handling (`V3` flaw)** | **Absent.** Assumes strict pixel alignment; fails on real dual-sensor UAV feeds with parallax, aspect-ratio, and temporal skew. | **Addressed at feature level.** Zero-init bounded residual flow (`grid_sample`) gated by cross-spectral correspondence reliability (`cos_sim + L1_diff`). |
 | **Detector Backbone & Head** | **Dated (`YOLOv11`, `DFL`, `NMS`).** Inherits DFL quantization overhead and NMS latency/suppression drops. | **Modernized (`YOLO26`-aligned).** Dual-head `end2end=True` (`one2many` + NMS-free `one2one`), DFL-free (`reg_max=1`), `STALAssigner`, `ProgE2EDetectLoss`, `MuSGD`. |
 | **False-Color Thermal Channels** | **Information loss.** `SilenceChannel(3, 4)` drops 2 of 3 channels on 6-channel false-color thermal inputs. | **Fixed option.** `yolo26-RGBT-v4-6c.yaml` uses `SilenceChannel(3, 6)` to preserve all 3 thermal channels. |
-| **Tracking Pipeline** | **Unintegrated.** Detector scripts only; no uncertainty-aware tracker. | **Added.** `rgbt_tracker.py` (`UncertaintyAwareRGBTTracker`) scales Kalman `R` and attenuates appearance EMA under uncertainty spikes. |
+| **Tracking Pipeline** | **Unintegrated.** Detector scripts only; no uncertainty-aware tracker. | **Added.** `rgbt_core/tracker.py` (`UncertaintyAwareRGBTTracker`) scales Kalman `R` and attenuates appearance EMA under uncertainty spikes. |
 | **Empirical Evidence** | **Incomplete.** No multi-seed trained checkpoints, mAP, HOTA, or IDF1 logs exist in-repo. | **Honestly bounded.** Code, tests, hardware profiling, and controlled eval diagnostics are verified; full multi-GPU training on public benchmarks remains required for a paper. |
 
 ---
@@ -25,7 +25,7 @@
 > **Terms Notice:** Bibliographic metadata retrieved via the [arXiv API](https://info.arxiv.org/help/api/index.html) and [OpenAlex](https://help.openalex.org/). Check individual paper licenses for reuse restrictions.
 
 ### A. `YOLO26` & End-to-End Real-Time Tracking
-- **Ultralytics Tracker (`arXiv:2612.14102v2`, Dec 2026):** Jocher et al., *"Ultralytics Tracker: Online Multi-Object Tracking with Detector-Native Appearance and Motion Uncertainty"* — [PDF](https://arxiv.org/pdf/2612.14102v2). Directly motivates coupling detector-native uncertainty into online tracking (`rgbt_tracker.py`).
+- **Ultralytics Tracker (`arXiv:2612.14102v2`, Dec 2026):** Jocher et al., *"Ultralytics Tracker: Online Multi-Object Tracking with Detector-Native Appearance and Motion Uncertainty"* — [PDF](https://arxiv.org/pdf/2612.14102v2). Directly motivates coupling detector-native uncertainty into online tracking (`rgbt_core/tracker.py`).
 - **YOLO26-RD (`arXiv:2608.15713v2`, Aug 2026):** Youwai et al., *"YOLO26-RD: An End-to-End Road Damage Detection Network With Learnable Contrast Enhancement and Edge-Guided Downsampling"* — [PDF](https://arxiv.org/pdf/2608.15713v2). Confirms strong gains from learnable per-image contrast priors and end-to-end YOLO26 heads.
 - **Cross-Generation Small-Object Study (`arXiv:2608.23636v2`, Aug 2026):** Sapkota & Karkee, *"Optimizing YOLO27, YOLO26, YOLO11, and YOLOv8 for Fine-Grained Small-Object Detection and Segmentation in Complex Orchard Environments"* — [PDF](https://arxiv.org/pdf/2608.23636v2). Shows `YOLO26s` matches `YOLO11s` accuracy with fewer parameters/FLOPs, highlighting why scaling to `x` is often counterproductive on small targets.
 - **Adenovirus YOLO26 (`arXiv:2607.17799v2`, Jul 2026):** Rukundo, *"Toward Optimal Adenovirus Detection Using YOLO26"* — [PDF](https://arxiv.org/pdf/2607.17799v2). Evaluates `STAL`, `MuSGD`, and `P2` additions with `YOLO26`.
@@ -146,7 +146,7 @@ Adding the zero-init gated complementary residual branch (`comp_conv` + `comp_ga
 - **Exact Numerical Parity:** `max_abs_diff = 6.1e-5`, `mean_abs_diff = 3.76e-6`.
 - **CPU Speedup:** PyTorch `205.13 ms` → ONNXRuntime **`35.46 ms` (`28.2 FPS`, `5.78×` speedup, `-82.7%` latency)**.
 
-### C. 20-Sequence Multi-Target Crossing Tracker Benchmark (`benchmark_tracker.py`)
+### C. 20-Sequence Multi-Target Crossing Tracker Benchmark (`benchmarks/benchmark_tracker.py`)
 | Tracker | `MOTA` | `IDF1` | `IDSW` | `FN` |
 | :--- | :---: | :---: | :---: | :---: |
 | IoU-only (`ByteTrack`-style) | `0.6443` | `0.5029` | `493` | `3676` |
@@ -205,7 +205,7 @@ Adding `eff_w = app_weight * exp(-unc_match_beta * unc)` swept **best `MOTA` (`0
 - **Tracker `V3` (Modality-Decoupled Bayesian Precision):** Separates `rgb_emb`/`ir_emb` and `u_rgb`/`u_ir` for both matching cost and EMA prototype updates, with harmonic parallel-sensor Kalman uncertainty `u_joint = (u_rgb * u_ir) / (u_rgb + u_ir + 1e-6)`.
 - **Measured Pareto Tradeoff:** `V3` achieves the **best `MOTA` (`0.5588`)** and cuts `IDSW` to **`54`** (`-44.3%` vs `IoU-Only = 97`, better than `V1 = 62` and `V2 = 69`), while `Unweighted Appearance` (`IDSW = 41`, `IDF1 = 0.5259`) and `V1` (`IDF1 = 0.5695`) trade lower `MOTA`/`Succ@0.5` for higher `IDF1` under overlapping margin distractors.
 
-### D. Reproducible High-Resolution GPU Suite (`scripts/run_cycle3_gpu_suite.py`)
+### D. Reproducible High-Resolution GPU Suite (`tools/run_gpu_suite.py`)
 - Fixed NumPy 2.x compatibility (`np.trapezoid` fallback in `compute_ap`) for Python 3.13 cloud environments (`Tesla T4`), scaling `M3FD_RGBT` to `400/120` @ `512px` (`30` epochs) and `NIICU_RGBT` to `140/40` @ `512px` (`20` epochs).
 
 

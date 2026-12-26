@@ -11,8 +11,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "YOLOv11-RGBT"))
 
-from gate_supervision import GatedDetectionLoss
-from rgbt_tracker import UncertaintyAwareRGBTTracker
+from rgbt_core.gate_supervision import GatedDetectionLoss
+from rgbt_core.tracker import UncertaintyAwareRGBTTracker
 from ultralytics.nn.modules.block import GatedSpatialFusion_V4
 from ultralytics.nn.tasks import DetectionModel
 from ultralytics.utils.yolo26_components import MuSGD, ProgE2EDetectLoss, STALAssigner
@@ -332,7 +332,7 @@ def test_tracker_v3_modality_decoupled_rgb_glare():
 
 def test_pretrained_dual_stream_transfer_and_dropout_warmup(tmp_path):
     import yaml
-    from train_yolo26_rgbt import load_pretrained_dual_stream, set_fusion_dropout
+    from tools.train import load_pretrained_dual_stream, set_fusion_dropout
     from ultralytics.nn.modules.block import GatedSpatialFusion_V5
 
     d = yaml.safe_load((ROOT / "YOLOv11-RGBT/ultralytics/cfg/models/11-RGBT/yolo11-RGBT-v5.yaml").read_text(encoding="utf-8"))
@@ -357,7 +357,7 @@ def test_pretrained_dual_stream_transfer_and_dropout_warmup(tmp_path):
 
 
 def test_benchmark_anti_uav_descriptor_and_uncertainty_helpers():
-    from benchmark_anti_uav import (
+    from benchmarks.benchmark_anti_uav import (
         estimate_ir_uncertainty,
         estimate_patch_uncertainty,
         extract_rgbt_split_descriptors,
@@ -406,7 +406,7 @@ def test_l_align_grid_sample_sign_and_shift_recovery():
 
 def test_run_eval_decoupled_modes_and_flow_mae():
     """Smoke-test decoupled glare_only & shift_only eval diagnostics on yolo11n-v5."""
-    from train_yolo26_rgbt import build_model, run_eval
+    from tools.train import build_model, run_eval
 
     model = build_model("yolo11n-v5", nc=1, device="cpu")
     dummy_batch = {
@@ -420,3 +420,18 @@ def test_run_eval_decoupled_modes_and_flow_mae():
     assert "corruption_auroc" in g_res and 0.0 <= g_res["corruption_auroc"] <= 1.0
     s_res = run_eval(model, loader, "cpu", nc=1, imgsz=160, mode="shift_only")
     assert s_res["shift_flow_mae_px"] is not None and s_res["shift_flow_mae_px"] > 0.0
+
+
+def test_visualize_gates_v5_and_export_naming(tmp_path):
+    """Verify tools.visualize_gates captures V5 gate weights and export_onnx
+    accepts the fusion parameter cleanly."""
+    import inspect
+    from tools.export_onnx import export_and_verify
+    from tools.train import build_model
+    from tools.visualize_gates import visualize_gates
+
+    assert "fusion" in inspect.signature(export_and_verify).parameters
+    model = build_model("yolo11n-v5", nc=1, device="cpu")
+    out_png = tmp_path / "v5_gates.png"
+    summary = visualize_gates(model, save_path=str(out_png), brightness=0.15)
+    assert len(summary) == 3 and out_png.exists()

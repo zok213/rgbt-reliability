@@ -1,6 +1,0 @@
-path: ./datasets/vtmot_far
-train: images/train
-val: images/val
-test: images/test
-names:
-  0: person

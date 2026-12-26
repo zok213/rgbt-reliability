@@ -10,7 +10,7 @@ for p in (PROJECT_ROOT, YOLO_RGBT_DIR):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
-from gate_supervision import GatedDetectionLoss
+from rgbt_core.gate_supervision import GatedDetectionLoss
 from ultralytics.nn.modules.block import GatedSpatialFusion_V3
 from ultralytics.nn.tasks import DetectionModel
 
