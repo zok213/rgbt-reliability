@@ -13,7 +13,7 @@ import mcf_utils  # Import the separate module
 mcf_utils.apply_patch()
 
 def train():
-    project_root = Path("/home/student/Toan")
+    project_root = Path(__file__).resolve().parents[2]
     # Original Weights (for reference or restart)
     weights_path = project_root / "weights/FLIR_aligned3C-yolo11x-RGBT-midfusion-MCF-e300-16-lr0=0.01-warmup_epochs1-SGD.pt"
     dataset_yaml = project_root / "datasets/vtmot_near/near_view.yaml"

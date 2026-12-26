@@ -18,13 +18,13 @@ from datetime import datetime
 from pathlib import Path
 
 # Add pipeline scripts to path
-sys.path.insert(0, "/home/student/Toan/tracking/stage1/scripts")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tracking/stage1/scripts"))
 
 from ultralytics import YOLO
 from ultralytics.utils import LOGGER
 
 # Configs
-ROOT = Path("/home/student/Toan")
+ROOT = Path(__file__).resolve().parents[1]
 SEARCH_ROOT = ROOT / "tracking/stage1/runs/distillation"
 DATA_YAML = ROOT / "tracking/stage1/configs/vtmot_rgbt.yaml"
 STUDENT_YAML = ROOT / "tracking/stage1/configs/yolo26m_rgbt.yaml"

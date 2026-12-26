@@ -549,5 +549,5 @@ def get_params():
 # pip install grad-cam==1.5.4 --no-deps
 if __name__ == '__main__':
     model = yolo_heatmap(**get_params())
-    model(r"G:\wan\data\RGBT\test\visible", 'result3')
-    # model(r'/home/hjj/Desktop/dataset/dataset_coco/coco/images/val2017', 'result')
+    model(r"./data/RGBT/test/visible", 'result3')
+    # model(r'./data/coco/images/val2017', 'result')

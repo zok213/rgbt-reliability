@@ -26,10 +26,10 @@ from ultralytics import YOLO
 from ultralytics.nn.modules import Detect
 
 # --- Config ---
-DATASET_ROOT = Path("/home/student/Toan/data/VT-MOT_Person_Only")
+DATASET_ROOT = (Path(__file__).resolve().parents[1] / "data/VT-MOT_Person_Only")
 WEIGHTS_KUST4K = Path("runs/detect/checkpoints/teacher/yolo26x_kust4k/weights/best.pt")
-# WEIGHTS_INIT_4CH = Path("/home/student/Toan/models/yolo26x_rgbt_init.pt") # Not needed if we patch in-memory
-SAVE_DIR = Path("/home/student/Toan/checkpoints/vtmot_person_only_rgbt_1gpu")
+# WEIGHTS_INIT_4CH = (Path(__file__).resolve().parents[1] / "models/yolo26x_rgbt_init.pt") # Not needed if we patch in-memory
+SAVE_DIR = (Path(__file__).resolve().parents[1] / "checkpoints/vtmot_person_only_rgbt_1gpu")
 
 BATCH_SIZE = 4 # Single GPU Batch Size
 EPOCHS = 50

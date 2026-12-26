@@ -9,6 +9,7 @@ Modes:
   - IR to RGB (Thermal Query -> Visible Gallery)
 """
 
+from pathlib import Path
 import os
 import torch
 import torch.nn as nn
@@ -22,7 +23,7 @@ from sklearn.preprocessing import normalize
 from collections import defaultdict
 
 # Config
-DATA_ROOT = "/home/student/Toan/data/VT-MOT_ReID_Person_Only"
+DATA_ROOT = str(Path(__file__).resolve().parents[1] / "data/VT-MOT_ReID_Person_Only")
 MODEL_PATH = "checkpoints_vi_ddp/agw_best.pth"
 IMG_SIZE = (256, 128)
 BATCH_SIZE = 256

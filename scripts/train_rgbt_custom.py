@@ -140,13 +140,13 @@ def main():
     
     # Datasets
     train_dataset = RGBTDataset(
-        "/home/student/Toan/data/KUST4K_RGBT/images/train",
-        "/home/student/Toan/data/KUST4K_RGBT/labels/train",
+        str(Path(__file__).resolve().parents[1] / "data/KUST4K_RGBT/images/train"),
+        str(Path(__file__).resolve().parents[1] / "data/KUST4K_RGBT/labels/train"),
         augment=True
     )
     val_dataset = RGBTDataset(
-        "/home/student/Toan/data/KUST4K_RGBT/images/val",
-        "/home/student/Toan/data/KUST4K_RGBT/labels/val",
+        str(Path(__file__).resolve().parents[1] / "data/KUST4K_RGBT/images/val"),
+        str(Path(__file__).resolve().parents[1] / "data/KUST4K_RGBT/labels/val"),
         augment=False
     )
     
@@ -160,7 +160,7 @@ def main():
     # Load 4-channel model
     from ultralytics import YOLO
     
-    pretrained = "/home/student/Toan/runs/detect/checkpoints/teacher/yolo26x_kust4k/weights/best.pt"
+    pretrained = str(Path(__file__).resolve().parents[1] / "runs/detect/checkpoints/teacher/yolo26x_kust4k/weights/best.pt")
     model = YOLO(pretrained)
     
     # Modify for 4-channel
@@ -186,7 +186,7 @@ def main():
     scaler = torch.amp.GradScaler('cuda')
     
     # Training
-    save_dir = Path("/home/student/Toan/checkpoints/rgbt")
+    save_dir = (Path(__file__).resolve().parents[1] / "checkpoints/rgbt")
     save_dir.mkdir(parents=True, exist_ok=True)
     
     best_loss = float('inf')

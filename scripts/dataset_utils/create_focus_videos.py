@@ -20,8 +20,8 @@ def crop_and_scale(rgb, w_ir, h_ir, scale):
     return cv2.resize(rgb_crop, (w_ir, h_ir))
 
 def make_focused_sweep():
-    video_dir = Path("/home/student/Toan/data/VID_EO_36_extracted")
-    output_path = Path("/home/student/Toan/results/alignment_sweep_focus_6s.mp4")
+    video_dir = (Path(__file__).resolve().parents[2] / "data/VID_EO_36_extracted")
+    output_path = (Path(__file__).resolve().parents[2] / "results/alignment_sweep_focus_6s.mp4")
     
     cap_rgb = cv2.VideoCapture(str(video_dir / "VID_EO_34.mp4"))
     cap_ir = cv2.VideoCapture(str(video_dir / "VID_IR_34.mp4"))
@@ -66,8 +66,8 @@ def make_focused_sweep():
     writer.release()
 
 def make_fixed_offset_video():
-    video_dir = Path("/home/student/Toan/data/VID_EO_36_extracted")
-    output_path = Path("/home/student/Toan/results/video_scale_040_offset_65.mp4")
+    video_dir = (Path(__file__).resolve().parents[2] / "data/VID_EO_36_extracted")
+    output_path = (Path(__file__).resolve().parents[2] / "results/video_scale_040_offset_65.mp4")
     
     cap_rgb = cv2.VideoCapture(str(video_dir / "VID_EO_34.mp4"))
     cap_ir = cv2.VideoCapture(str(video_dir / "VID_IR_34.mp4"))

@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 from datetime import datetime
 
-ROOT = Path("/home/student/Toan/tracking/stage1")
+ROOT = (Path(__file__).resolve().parents[1] / "tracking/stage1")
 sys.path.insert(0, str(ROOT / 'scripts'))
 # os.environ["CUDA_VISIBLE_DEVICES"] = "0" # Optional, let torch decide or user arg
 

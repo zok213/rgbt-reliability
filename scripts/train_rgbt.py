@@ -117,8 +117,8 @@ def train_rgbt(data_yaml, model_path='yolo26x.pt', epochs=80, batch=16, device=0
 if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument('--model', default='/home/student/Toan/yolo26x.pt')
-    parser.add_argument('--output', default='/home/student/Toan/models/yolo26x_4ch_weights.pt')
+    parser.add_argument('--model', default=str(Path(__file__).resolve().parents[1] / "yolo26x.pt"))
+    parser.add_argument('--output', default=str(Path(__file__).resolve().parents[1] / "models/yolo26x_4ch_weights.pt"))
     args = parser.parse_args()
     
     Path(args.output).parent.mkdir(parents=True, exist_ok=True)

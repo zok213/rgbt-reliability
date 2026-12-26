@@ -989,9 +989,6 @@ def parse_model(d, ch, verbose=True):  # model_dict, input_channels(3)
         elif len(scales[scale]) == 4:
             depth, width, max_channels, threshold = scales[scale]
 
-    print(f"DEBUG: YAML loaded dictionary head: {d.get('head', 'MISSING')[:1]}") # Truncate head
-    print(f"DEBUG: YAML loaded dictionary backbone tail: {d.get('backbone', 'MISSING')[-5:]}")
-
     if act:
         Conv.default_act = eval(act)  # redefine default activation, i.e. Conv.default_act = torch.nn.SiLU()
         if verbose:
@@ -1117,7 +1114,6 @@ def parse_model(d, ch, verbose=True):  # model_dict, input_channels(3)
         elif m is Concat:
             c2 = sum(ch[x] for x in f)
         elif m in (GatedSpatialFusion, GatedSpatialFusion_V3):
-            print(f"DEBUG: Parsing GatedSpatialFusion {m} with f={f}")
             c1 = sum(ch[x] for x in f)
             c2 = args[0]
             if c2 != nc:
@@ -1181,10 +1177,6 @@ def parse_model(d, ch, verbose=True):  # model_dict, input_channels(3)
             if c2 != nc:  # if c2 not equal to number of classes (i.e. for Classify() output)
                 c2 = make_divisible(min(c2, max_channels) * width, 8)
             args = [c2]
-        elif m is GatedSpatialFusion:
-            c2 = args[0]
-            c1 = sum(ch[x] for x in f)
-            args = [c1, c2]
         elif m in {EMA, BiLevelRoutingAttention, BiLevelRoutingAttention_nchw,
                    TripletAttention, CoordAtt, CBAM, BAMBlock, LSKBlock,
                    SEAttention, CPCA, FocalModulation, EfficientAttention, MPCA, deformable_LKA,

@@ -22,8 +22,8 @@ def crop_and_scale(rgb, w_ir, h_ir, scale):
     return cv2.resize(rgb_crop, (w_ir, h_ir))
 
 def main():
-    video_dir = Path("/home/student/Toan/data/VID_EO_36_extracted")
-    output_path = Path("/home/student/Toan/results/sweep_scale0425_0_60_65.mp4")
+    video_dir = (Path(__file__).resolve().parents[2] / "data/VID_EO_36_extracted")
+    output_path = (Path(__file__).resolve().parents[2] / "results/sweep_scale0425_0_60_65.mp4")
     
     cap_rgb = cv2.VideoCapture(str(video_dir / "VID_EO_34.mp4"))
     cap_ir = cv2.VideoCapture(str(video_dir / "VID_IR_34.mp4"))

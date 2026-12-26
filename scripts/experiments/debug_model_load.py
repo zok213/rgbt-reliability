@@ -1,3 +1,4 @@
+from pathlib import Path
 import torch
 import yaml
 from ultralytics.nn.tasks import parse_model
@@ -7,7 +8,7 @@ import sys
 def test_model_load():
     try:
         print("Loading config...")
-        with open('/home/student/Toan/YOLOv11-RGBT/ultralytics/cfg/models/11-RGBT/yolo11-RGBT-gated.yaml', 'r') as f:
+        with open(str(Path(__file__).resolve().parents[2] / "YOLOv11-RGBT/ultralytics/cfg/models/11-RGBT/yolo11-RGBT-gated.yaml"), 'r') as f:
             d = yaml.safe_load(f)
 
         print("Parsing model...")

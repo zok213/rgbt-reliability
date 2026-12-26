@@ -1,3 +1,4 @@
+from pathlib import Path
 import torch
 import torch.nn as nn
 from ultralytics.nn.modules.block import GatedSpatialFusion
@@ -69,7 +70,7 @@ def test_4_full_integration():
     print("\n--- Test 4: Full Model Integration (Tasks.py check) ---")
     try:
         # Use Nano model for verification to avoid OOM on CPU
-        model = DetectionModel('/home/student/Toan/YOLOv11-RGBT/ultralytics/cfg/models/11-RGBT/yolo11-RGBT-gated.yaml', ch=6, verbose=False)
+        model = DetectionModel(str(Path(__file__).resolve().parents[2] / "YOLOv11-RGBT/ultralytics/cfg/models/11-RGBT/yolo11-RGBT-gated.yaml"), ch=6, verbose=False)
         print("Model initialized.")
         
         # Create 6-channel input

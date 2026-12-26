@@ -3,11 +3,11 @@ from pathlib import Path
 import torch
 
 # Add pipeline scripts to path
-sys.path.append("/home/student/Toan/tracking/stage1/scripts")
+sys.path.append(str(Path(__file__).resolve().parents[1] / "tracking/stage1/scripts"))
 from rgbt_pipeline_utils import RGBTDataset, SimpleRGBTValidator, RGBTTrainer
 from ultralytics import YOLO
 
-ROOT = Path("/home/student/Toan/tracking/stage1")
+ROOT = (Path(__file__).resolve().parents[1] / "tracking/stage1")
 MODEL_PATH = ROOT / "runs/vtmot_framework/v17_rgbt_yolo26x8/weights/best.pt"
 DATA_YAML = ROOT / "configs/vtmot_rgbt.yaml"
 PROJECT_DIR = ROOT / "runs/vtmot_framework"

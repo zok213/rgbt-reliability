@@ -103,8 +103,8 @@ def create_comparison_grid(rgb_frame, ir_frame, output_dir):
 
 
 def main():
-    video_dir = Path("/home/student/Toan/data/VID_EO_36_extracted")
-    output_dir = Path("/home/student/Toan/results/zoom_tests")
+    video_dir = (Path(__file__).resolve().parents[2] / "data/VID_EO_36_extracted")
+    output_dir = (Path(__file__).resolve().parents[2] / "results/zoom_tests")
     output_dir.mkdir(parents=True, exist_ok=True)
     
     # Extract frame with visible reference objects (car)

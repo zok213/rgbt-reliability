@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 from PIL import Image
 
-sys.path.append("/home/student/Toan/sam3")
+sys.path.append(str(Path(__file__).resolve().parents[1] / "sam3"))
 try:
     from sam3.model_builder import build_sam3_image_model
     from sam3.model.sam3_image_processor import Sam3Processor
@@ -21,11 +21,11 @@ except ImportError:
 import torch
 
 # Config
-IMG_PATH = Path("/home/student/Toan/data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT/images/test/photo-0301-02/visible/000001.jpg")
+IMG_PATH = (Path(__file__).resolve().parents[1] / "data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT/images/test/photo-0301-02/visible/000001.jpg")
 if not IMG_PATH.exists():
-    IMG_PATH = Path("/home/student/Toan/data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT/images/test/photo-0301-02/img1/000001.jpg")
+    IMG_PATH = (Path(__file__).resolve().parents[1] / "data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT/images/test/photo-0301-02/img1/000001.jpg")
     
-GT_PATH = Path("/home/student/Toan/data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT/images/test/photo-0301-02/gt/gt.txt")
+GT_PATH = (Path(__file__).resolve().parents[1] / "data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT/images/test/photo-0301-02/gt/gt.txt")
 PROMPTS = ["person", "car"] # simplified for debug
 
 def main():

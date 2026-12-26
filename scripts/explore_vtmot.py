@@ -2,7 +2,7 @@
 import os
 from pathlib import Path
 
-ROOT = Path("/home/student/Toan/data/VT-MOT")
+ROOT = (Path(__file__).resolve().parents[1] / "data/VT-MOT")
 
 def explore():
     print(f"Scanning {ROOT}...")

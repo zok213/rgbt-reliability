@@ -9,10 +9,10 @@ from pathlib import Path
 from ultralytics import YOLO
 
 # Parameters
-video_dir = Path("/home/student/Toan/data/VID_EO_36_extracted")
+video_dir = (Path(__file__).resolve().parents[2] / "data/VID_EO_36_extracted")
 rgb_path = video_dir / "VID_EO_34.mp4"
 ir_path = video_dir / "VID_IR_34.mp4"
-output_path = Path("/home/student/Toan/results/comparison_0.50_vs_0.66.mp4")
+output_path = (Path(__file__).resolve().parents[2] / "results/comparison_0.50_vs_0.66.mp4")
 
 def align(rgb, ir_shape, scale):
     h_rgb, w_rgb = rgb.shape[:2]

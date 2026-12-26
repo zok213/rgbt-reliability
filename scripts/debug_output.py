@@ -12,14 +12,14 @@ def main():
     
     # Load model
     from ultralytics import YOLO
-    model_obj = YOLO("/home/student/Toan/models/yolo26x_rgbt_init.pt")
-    state_dict = torch.load("/home/student/Toan/checkpoints/rgbt_vtmot_ddp/best.pt", map_location=device)
+    model_obj = YOLO(str(Path(__file__).resolve().parents[1] / "models/yolo26x_rgbt_init.pt"))
+    state_dict = torch.load(str(Path(__file__).resolve().parents[1] / "checkpoints/rgbt_vtmot_ddp/best.pt"), map_location=device)
     model_obj.model.load_state_dict(state_dict)
     model_obj.model.to(device)
     model_obj.model.eval()
     
     # Load a sample image
-    val_img_dir = Path("/home/student/Toan/data/VT-MOT_RGBT/images/val")
+    val_img_dir = (Path(__file__).resolve().parents[1] / "data/VT-MOT_RGBT/images/val")
     img_path = list(val_img_dir.glob('*.npy'))[0]
     
     img = np.load(img_path)
@@ -106,7 +106,7 @@ def main():
         print(f"NMS failed: {e}")
     
     # Check ground truth
-    lbl_dir = Path("/home/student/Toan/data/VT-MOT_RGBT/labels/val")
+    lbl_dir = (Path(__file__).resolve().parents[1] / "data/VT-MOT_RGBT/labels/val")
     lbl_path = lbl_dir / (img_path.stem + '.txt')
     print(f"\n--- Ground Truth ({lbl_path}) ---")
     if lbl_path.exists():

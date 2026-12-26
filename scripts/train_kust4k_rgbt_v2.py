@@ -126,13 +126,13 @@ def main():
     batch_size = 16
     
     # Dataset check
-    train_dir = Path("/home/student/Toan/data/KUST4K_RGBT/images/train")
+    train_dir = (Path(__file__).resolve().parents[1] / "data/KUST4K_RGBT/images/train")
     if not train_dir.exists():
         print("❌ Train dir not found")
         return
         
-    train_dataset = RGBTDataset(train_dir, "/home/student/Toan/data/KUST4K_RGBT/labels/train", augment=True)
-    val_dataset = RGBTDataset("/home/student/Toan/data/KUST4K_RGBT/images/val", "/home/student/Toan/data/KUST4K_RGBT/labels/val", augment=False)
+    train_dataset = RGBTDataset(train_dir, str(Path(__file__).resolve().parents[1] / "data/KUST4K_RGBT/labels/train"), augment=True)
+    val_dataset = RGBTDataset(str(Path(__file__).resolve().parents[1] / "data/KUST4K_RGBT/images/val"), str(Path(__file__).resolve().parents[1] / "data/KUST4K_RGBT/labels/val"), augment=False)
     
     train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True, collate_fn=collate_fn, num_workers=4)
     val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False, collate_fn=collate_fn, num_workers=2)
@@ -141,7 +141,7 @@ def main():
     
     # Load Model
     from ultralytics import YOLO
-    model = YOLO("/home/student/Toan/runs/detect/checkpoints/teacher/yolo26x_kust4k/weights/best.pt")
+    model = YOLO(str(Path(__file__).resolve().parents[1] / "runs/detect/checkpoints/teacher/yolo26x_kust4k/weights/best.pt"))
     
     # STRICT MODIFICATION
     print("\n[Model] Modifying first layer...")
@@ -184,7 +184,7 @@ def main():
         print(f"Epoch {epoch+1}/{epochs} | Loss: {loss:.4f}")
         
         if (epoch+1) % 10 == 0:
-            torch.save(model.model.state_dict(), f"/home/student/Toan/checkpoints/rgbt/epoch{epoch+1}_v2.pt")
+            torch.save(model.model.state_dict(), fstr(Path(__file__).resolve().parents[1] / "checkpoints/rgbt/epoch{epoch+1}_v2.pt"))
 
 if __name__ == '__main__':
     main()

@@ -174,7 +174,7 @@ class EnsembleDetector:
 
 def main():
     """Example usage of ensemble detector."""
-    project_root = Path("/home/student/Toan")
+    project_root = Path(__file__).resolve().parents[2]
     runs_dir = project_root / "runs"
     
     # Model paths (update after training completes)

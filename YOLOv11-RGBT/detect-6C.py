@@ -13,7 +13,7 @@ if __name__ == '__main__':
         The principle is to replace "visible" with "infrared" and load the dual-spectrum data.
     '''
     model = YOLO(r"runs/LLVIP/LLVIP-yolov8-RGBRGB6C-midfusion/weights/best.pt") # select your model.pt path
-    model.predict(source=r'E:\BaiduNetdiskDownload\RGB_IF\LLVIP\LLVIP\images\visible\trainval',
+    model.predict(source=r'./data/LLVIP/images/visible/trainval',
                   imgsz=640,
                   project='runs/detect',
                   name='exp',

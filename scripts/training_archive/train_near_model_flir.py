@@ -45,7 +45,7 @@ class MCFTrainer(DetectionTrainer):
             return super().setup_model()
 
 def train():
-    project_root = Path("/home/student/Toan")
+    project_root = Path(__file__).resolve().parents[2]
     runs_dir = project_root / "runs" # Re-added missing definition
     # CHANGED: FLIR Weights Initialization
     weights_path = project_root / "weights/FLIR_aligned3C-yolo11x-RGBT-midfusion-MCF-e300-16-lr0=0.01-warmup_epochs1-SGD.pt"

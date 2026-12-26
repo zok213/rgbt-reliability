@@ -9,7 +9,7 @@ import torch
 import numpy as np
 from pathlib import Path
 
-sys.path.insert(0, "/home/student/Toan/YOLOv11-RGBT")
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "YOLOv11-RGBT"))
 from ultralytics import YOLO
 
 SCALE = 0.415
@@ -65,7 +65,7 @@ def run_prediction(model, rgb, ir, conf_thres=0.25):
     return vis
 
 def main():
-    root = Path("/home/student/Toan")
+    root = Path(__file__).resolve().parents[2]
     rgb_path = root / "data/VID_EO_36_extracted/VID_EO_34.mp4"
     ir_path = root / "data/VID_EO_36_extracted/VID_IR_34.mp4"
     

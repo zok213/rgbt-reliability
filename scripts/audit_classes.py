@@ -11,7 +11,7 @@ import glob
 from collections import defaultdict
 import os
 
-VT_MOT_ROOT = Path("/home/student/Toan/data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT")
+VT_MOT_ROOT = (Path(__file__).resolve().parents[1] / "data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT")
 
 def scan_gt():
     # Group by prefix

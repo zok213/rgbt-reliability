@@ -19,8 +19,8 @@ import numpy as np
 import random
 
 # CONFIG
-SOURCE_ROOT = Path("/home/student/Toan/data/VT-MOT_Person_Only")
-OUTPUT_ROOT = Path("/home/student/Toan/data/VT-MOT_ReID_Person_Only")
+SOURCE_ROOT = (Path(__file__).resolve().parents[1] / "data/VT-MOT_Person_Only")
+OUTPUT_ROOT = (Path(__file__).resolve().parents[1] / "data/VT-MOT_ReID_Person_Only")
 
 def setup_dirs():
     if OUTPUT_ROOT.exists(): shutil.rmtree(OUTPUT_ROOT)
@@ -60,7 +60,7 @@ def main():
     # Strategy:
     # Iterate clean dataset images -> Parse filename -> Go to Original GT -> Extract ID.
     
-    VT_MOT_RAW = Path("/home/student/Toan/data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT")
+    VT_MOT_RAW = (Path(__file__).resolve().parents[1] / "data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT")
     
     for img_path in tqdm(img_files):
         # Parse: wurenji-0304-07_000015.jpg

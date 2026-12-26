@@ -28,15 +28,15 @@ from PIL import Image
 from tqdm import tqdm
 
 # Add SAM3
-sys.path.append("/home/student/Toan/sam3")
+sys.path.append(str(Path(__file__).resolve().parents[1] / "sam3"))
 from sam3.model_builder import build_sam3_image_model
 from sam3.model.sam3_image_processor import Sam3Processor
 import torch
 
 # Paths
-VT_MOT_ROOT = Path("/home/student/Toan/data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT")
-VIZ_VIDEO_DIR = Path("/home/student/Toan/data/VT-MOT_Viz_Bulk")
-ANALYSIS_DIR = Path("/home/student/Toan/data/VT-MOT_Analysis_Sorted")
+VT_MOT_ROOT = (Path(__file__).resolve().parents[1] / "data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT")
+VIZ_VIDEO_DIR = (Path(__file__).resolve().parents[1] / "data/VT-MOT_Viz_Bulk")
+ANALYSIS_DIR = (Path(__file__).resolve().parents[1] / "data/VT-MOT_Analysis_Sorted")
 
 # Setup Folders
 MOTO_DIR = ANALYSIS_DIR / "Has_Motorcycle"

@@ -1,3 +1,4 @@
+from pathlib import Path
 import torch
 import torch.nn as nn
 import timm
@@ -54,7 +55,7 @@ def validate():
         return
 
     # 2. Load Weights
-    weight_path = '/home/student/Toan/analysis_c2kd/student_vtmot_best.pth'
+    weight_path = str(Path(__file__).resolve().parents[2] / "analysis_c2kd/student_vtmot_best.pth")
     print(f"[2] Loading Weights from {weight_path}...")
     try:
         state_dict = torch.load(weight_path, map_location='cpu')

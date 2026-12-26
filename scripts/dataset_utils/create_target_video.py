@@ -34,8 +34,8 @@ def create_overlay(rgb_aligned, ir_3ch, label):
     return overlay
 
 def main():
-    video_dir = Path("/home/student/Toan/data/VID_EO_36_extracted")
-    output_path = Path("/home/student/Toan/results/video_scale_040_042.mp4")
+    video_dir = (Path(__file__).resolve().parents[2] / "data/VID_EO_36_extracted")
+    output_path = (Path(__file__).resolve().parents[2] / "results/video_scale_040_042.mp4")
     
     cap_rgb = cv2.VideoCapture(str(video_dir / "VID_EO_34.mp4"))
     cap_ir = cv2.VideoCapture(str(video_dir / "VID_IR_34.mp4"))

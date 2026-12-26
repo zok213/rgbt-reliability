@@ -7,12 +7,12 @@ from ultralytics import YOLO
 from tqdm import tqdm
 
 # Config
-MODEL_PATH = "/home/student/Toan/models/yolo11visdronemot.onnx"
+MODEL_PATH = str(Path(__file__).resolve().parents[1] / "models/yolo11visdronemot.onnx")
 SEQS = [
-    "/home/student/Toan/data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT/images/test/photo-0319-18",
-    "/home/student/Toan/data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT/images/test/photo-0319-23"
+    str(Path(__file__).resolve().parents[1] / "data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT/images/test/photo-0319-18"),
+    str(Path(__file__).resolve().parents[1] / "data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT/images/test/photo-0319-23")
 ]
-OUTPUT_DIR = "/home/student/Toan/tracking/benchmark/vis_comparison"
+OUTPUT_DIR = str(Path(__file__).resolve().parents[1] / "tracking/benchmark/vis_comparison")
 CONF_THRESH = 0.25
 IOU_THRESH = 0.5
 

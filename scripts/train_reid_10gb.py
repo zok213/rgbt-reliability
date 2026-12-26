@@ -4,6 +4,7 @@ VI-ReID Training Script (10GB VRAM version)
 Optimized for available GPU 0 memory.
 """
 
+from pathlib import Path
 import os
 import time
 import torch
@@ -131,7 +132,7 @@ class TripletLoss(nn.Module):
 # --- 4. Main Training Loop ---
 def main():
     # Config
-    DATA_DIR = "/home/student/Toan/stage1/data/vtmot_reid_generated/train"
+    DATA_DIR = str(Path(__file__).resolve().parents[1] / "stage1/data/vtmot_reid_generated/train")
     BATCH_SIZE = 64 # Fits in 10-12GB VRAM
     EPOCHS = 60 
     LR = 0.00035

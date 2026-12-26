@@ -12,7 +12,7 @@ import numpy as np
 from pathlib import Path
 from tqdm import tqdm
 
-sys.path.insert(0, "/home/student/Toan/YOLOv11-RGBT")
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "YOLOv11-RGBT"))
 from ultralytics import YOLO
 from ultralytics.utils.ops import non_max_suppression
 
@@ -90,7 +90,7 @@ def draw_row(rgb, ir, boxes, model_name):
     return np.hstack([vis_rgb, vis_ir])
 
 def main():
-    root = Path("/home/student/Toan")
+    root = Path(__file__).resolve().parents[2]
     video_dir = root / "data/VID_EO_36_extracted"
     out_dir = root / "results/prediction_grid_3models"
     out_dir.mkdir(parents=True, exist_ok=True)

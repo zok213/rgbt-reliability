@@ -10,6 +10,7 @@ Method:
 - Cross Entropy Loss
 """
 
+from pathlib import Path
 import os
 import glob
 import re
@@ -28,7 +29,7 @@ from collections import defaultdict
 os.environ["CUDA_VISIBLE_DEVICES"] = "0"
 
 # --- CONFIG ---
-DATA_ROOT = "/home/student/Toan/data/VT-MOT_ReID_Person_Only"
+DATA_ROOT = str(Path(__file__).resolve().parents[1] / "data/VT-MOT_ReID_Person_Only")
 BATCH_SIZE = 64  # P=8, K=8 (4 RGB, 4 IR ideally)
 NUM_INSTANCES = 8 # Images per identity in a batch
 IMG_SIZE = (256, 128)

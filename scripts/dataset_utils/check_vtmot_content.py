@@ -39,7 +39,7 @@ def check_content():
         "photo-0319-21", "photo-0319-22"
     ]
 
-    target_dir = "/home/student/Toan/datasets/vtmot_far/images"
+    target_dir = str(Path(__file__).resolve().parents[2] / "datasets/vtmot_far/images")
     
     print(f"Checking target directory: {target_dir}")
     

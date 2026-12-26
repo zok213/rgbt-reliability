@@ -12,7 +12,7 @@ if __name__ == '__main__':
         The principle is to replace "visible" with "infrared" and load the dual-spectrum data.
     '''
     model = YOLO(r"runs/LLVIP/LLVIP-yolov5-RGBT-midfusion/weights/best.pt") # select your model.pt path
-    model.predict(source=r'E:\BaiduNetdiskDownload\RGB_IF\LLVIP\LLVIP\images\visible\trainval',
+    model.predict(source=r'./data/LLVIP/images/visible/trainval',
                   imgsz=640,
                   project='runs/detect',
                   name='exp',
@@ -28,7 +28,7 @@ if __name__ == '__main__':
     # OBB task
 
     # model = YOLO(r"runs/dota8/dota8-yolo11n-RGBT-midfusion-obb-e300-16-21/weights/best.pt")  # select your model.pt path
-    # model.predict(source=r'G:\wan\data\dota8\dota8\images\train',
+    # model.predict(source=r'./data/dota8/images/train',
     #               imgsz=640,
     #               project='runs/detect',
     #               name='exp',
@@ -44,7 +44,7 @@ if __name__ == '__main__':
 
     # # VIDEO
     # model = YOLO(R"runs/M3FD/M3FD-yolov5-RGBT-midfusion/weights/best.pt") # select your model.pt path
-    # model.predict(source=r"G:\wan\data\RGBT\testVD\visible\video.mp4",
+    # model.predict(source=r"./data/RGBT/test/visible/video.mp4",
     #               imgsz=640,
     #               project='runs/detect',
     #               name='exp',

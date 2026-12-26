@@ -1,7 +1,7 @@
 import os
 from pathlib import Path
 
-root = Path("/home/student/Toan/datasets/vtmot_rgbt")
+root = (Path(__file__).resolve().parents[2] / "datasets/vtmot_rgbt")
 
 def fix_split(split):
     print(f"Fixing {split}...")

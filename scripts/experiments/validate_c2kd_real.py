@@ -1,3 +1,4 @@
+from pathlib import Path
 import torch
 import torch.nn as nn
 import timm
@@ -44,7 +45,7 @@ def validate_real():
     print("="*50)
 
     # Paths
-    base_dir = '/home/student/Toan/data/VT-MOT_ReID_Person_Only'
+    base_dir = str(Path(__file__).resolve().parents[2] / "data/VT-MOT_ReID_Person_Only")
     
     # 1. Anchor: ID 1320001 (RGB)
     anchor_path = os.path.join(base_dir, 'bounding_box_train/1320001_c1s132_000001_00.jpg')
@@ -68,7 +69,7 @@ def validate_real():
 
     # Load Model
     model = LightweightStudent(num_classes=1530)
-    state_dict = torch.load('/home/student/Toan/analysis_c2kd/student_vtmot_best.pth', map_location='cpu')
+    state_dict = torch.load(str(Path(__file__).resolve().parents[2] / "analysis_c2kd/student_vtmot_best.pth"), map_location='cpu')
     model.load_state_dict(state_dict, strict=True)
     model.eval()
 

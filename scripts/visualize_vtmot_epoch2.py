@@ -7,8 +7,8 @@ from ultralytics.nn.modules import Detect
 import random
 
 # CONFIG
-CHECKPOINT = Path("/home/student/Toan/checkpoints/vtmot_person_only_rgbt_1gpu/epoch2.pt")
-DATASET_ROOT = Path("/home/student/Toan/data/VT-MOT_Person_Only")
+CHECKPOINT = (Path(__file__).resolve().parents[1] / "checkpoints/vtmot_person_only_rgbt_1gpu/epoch2.pt")
+DATASET_ROOT = (Path(__file__).resolve().parents[1] / "data/VT-MOT_Person_Only")
 OUTPUT_DIR = Path("validation_vis_epoch2")
 IMG_SIZE = 640
 CONF_THRESH = 0.25

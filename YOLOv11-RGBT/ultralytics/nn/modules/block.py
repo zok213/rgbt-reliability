@@ -1711,8 +1711,8 @@ class GatedSpatialFusion_V3(nn.Module):
             
         self.conv = Conv(c1 // 2, c2, 1) if (c1 // 2) != c2 else nn.Identity()
 
-        # Storage for Gate Supervision
-        self.last_gate_weights = None
+        # Storage for Gate Supervision / Visualization (cleared after loss or eval)
+        self.active_gate_weights = None
 
     def estimate_uncertainty(self, feat, dropout, n_samples=1): 
         """Lightweight single-pass uncertainty estimation.
@@ -1783,10 +1783,11 @@ class GatedSpatialFusion_V3(nn.Module):
         gate_rgb = gate_rgb / total
         gate_ir = gate_ir / total
         
-        # Store for Supervision/Viz (only if requested)
-        # CRITICAL: Must be cleared before EMA update to avoid deepcopy crash!
+        # Store for Supervision (keep graph in train mode) or Visualization (detached in eval mode)
+        # CRITICAL: GatedDetectionLoss clears active_gate_weights immediately after use so EMA deepcopy stays safe.
         if getattr(self, 'export_gates', False):
-             self.active_gate_weights = torch.cat([gate_rgb, gate_ir], dim=1).detach()
+             weights = torch.cat([gate_rgb, gate_ir], dim=1)
+             self.active_gate_weights = weights if self.training else weights.detach()
         else:
              self.active_gate_weights = None
         

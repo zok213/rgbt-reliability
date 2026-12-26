@@ -12,16 +12,16 @@ from tqdm import tqdm
 import json
 
 # Config
-DATASET_ROOT = Path("/home/student/Toan/vtmot_person_only_rgbt")
+DATASET_ROOT = (Path(__file__).resolve().parents[1] / "vtmot_person_only_rgbt")
 IMG_SIZE = 640
 CONF_THRES = 0.001
 IOU_THRES = 0.6
 DEVICE = 'cuda' if torch.cuda.is_available() else 'cpu'
 
 # Load Weights
-CHECKPOINT = Path("/home/student/Toan/checkpoints/vtmot_person_only_rgbt/epoch1.pt")
+CHECKPOINT = (Path(__file__).resolve().parents[1] / "checkpoints/vtmot_person_only_rgbt/epoch1.pt")
 # Try to find latest epoch
-ckpts = sorted(list(Path("/home/student/Toan/checkpoints/vtmot_person_only_rgbt").glob("epoch*.pt")))
+ckpts = sorted(list((Path(__file__).resolve().parents[1] / "checkpoints/vtmot_person_only_rgbt").glob("epoch*.pt")))
 if ckpts:
     CHECKPOINT = ckpts[-1]
     print(f"Using Checkpoint: {CHECKPOINT}")

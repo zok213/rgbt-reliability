@@ -4,15 +4,15 @@ from pathlib import Path
 
 def debug_vtmot():
     # Pick a sample that failed (or likely exists)
-    rgb_path = Path("/home/student/Toan/data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT/images/train/photo-0306-01/visible/000001.jpg")
-    tir_path = Path("/home/student/Toan/data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT/images/train/photo-0306-01/infrared/000001.jpg")
+    rgb_path = (Path(__file__).resolve().parents[1] / "data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT/images/train/photo-0306-01/visible/000001.jpg")
+    tir_path = (Path(__file__).resolve().parents[1] / "data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT/images/train/photo-0306-01/infrared/000001.jpg")
     
     print(f"Testing pair:\nRGB: {rgb_path}\nTIR: {tir_path}")
     
     if not rgb_path.exists():
         print("❌ RGB path does not exist")
         # Try finding ANY jpg
-        web_path = list(Path("/home/student/Toan/data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT/images/train").rglob("*.jpg"))[0]
+        web_path = list((Path(__file__).resolve().parents[1] / "data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT/images/train").rglob("*.jpg"))[0]
         print(f"Found existing: {web_path}")
     
     rgb = cv2.imread(str(rgb_path))

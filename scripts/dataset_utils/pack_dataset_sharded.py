@@ -8,8 +8,8 @@ from tqdm import tqdm
 from pathlib import Path
 
 # Configuration
-DATASET_ROOT = "/home/student/Toan/datasets/vtmot_far"
-OUTPUT_DIR = "/home/student/Toan/datasets"
+DATASET_ROOT = str(Path(__file__).resolve().parents[2] / "datasets/vtmot_far")
+OUTPUT_DIR = str(Path(__file__).resolve().parents[2] / "datasets")
 MAX_SIZE_GB = 6.0  # Target size per shard (e.g., 6GB to easily fit 20GB limit/upload chunks)
 COMPRESSION = zipfile.ZIP_STORED # Fastest, no CPU overhead
 

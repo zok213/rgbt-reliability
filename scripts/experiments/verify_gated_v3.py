@@ -1,4 +1,5 @@
 
+from pathlib import Path
 import torch
 import torch.nn as nn
 from ultralytics.nn.modules.block import GatedSpatialFusion_V3
@@ -142,7 +143,7 @@ def test_5_full_integration():
     print("\n--- Test 5: Full V3 Integration (YAML + Tasks.py) ---")
     try:
         # Load the X-Large V3 Config
-        cfg_path = '/home/student/Toan/YOLOv11-RGBT/ultralytics/cfg/models/11-RGBT/yolo11x-RGBT-gated-v3.yaml'
+        cfg_path = str(Path(__file__).resolve().parents[2] / "YOLOv11-RGBT/ultralytics/cfg/models/11-RGBT/yolo11x-RGBT-gated-v3.yaml")
         model = DetectionModel(cfg_path, ch=6, verbose=False)
         print("Model initialized from YAML.")
         

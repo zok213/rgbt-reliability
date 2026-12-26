@@ -15,11 +15,11 @@ import subprocess
 from pathlib import Path
 from tqdm import tqdm
 
-VT_MOT_ROOT = Path("/home/student/Toan/data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT")
-OUTPUT_DIR = Path("/home/student/Toan/data/VT-MOT_4cls_SAM3")
+VT_MOT_ROOT = (Path(__file__).resolve().parents[1] / "data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT")
+OUTPUT_DIR = (Path(__file__).resolve().parents[1] / "data/VT-MOT_4cls_SAM3")
 LABEL_DIR = OUTPUT_DIR / "labels"
 VIZ_DIR = OUTPUT_DIR / "viz"
-SCRIPT_PATH = "/home/student/Toan/scripts/visualize_sam3_labels.py"
+SCRIPT_PATH = str(Path(__file__).resolve().parents[1] / "scripts/visualize_sam3_labels.py")
 
 def get_sequences():
     seqs = {}

@@ -1,10 +1,11 @@
 
+from pathlib import Path
 import sys
 import os
 import torch
 
 # Add the local ultralytics to path so custom modules can be pickled/unpickled
-sys.path.append('/home/student/Toan/YOLOv11-RGBT')
+sys.path.append(str(Path(__file__).resolve().parents[2] / "YOLOv11-RGBT"))
 
 from ultralytics.nn.modules import GatedSpatialFusion
 
@@ -48,9 +49,9 @@ def inspect_weights(path):
 
 if __name__ == "__main__":
     weights = [
-        '/home/student/Toan/weights/FLIR_aligned3C-yolo11x-RGBT-midfusion-MCF-e300-16-lr0=0.01-warmup_epochs1-SGD.pt',
-        '/home/student/Toan/models/yolo26x_rgbt_init.pt',
-        '/home/student/Toan/models/yolo26x.pt'
+        str(Path(__file__).resolve().parents[2] / "weights/FLIR_aligned3C-yolo11x-RGBT-midfusion-MCF-e300-16-lr0=0.01-warmup_epochs1-SGD.pt"),
+        str(Path(__file__).resolve().parents[2] / "models/yolo26x_rgbt_init.pt"),
+        str(Path(__file__).resolve().parents[2] / "models/yolo26x.pt")
     ]
     for w in weights:
         if os.path.exists(w):

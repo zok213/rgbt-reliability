@@ -1,10 +1,11 @@
 
+from pathlib import Path
 import sys
 import os
 import torch
 
 # Add the local ultralytics to path 
-sys.path.append('/home/student/Toan/YOLOv11-RGBT')
+sys.path.append(str(Path(__file__).resolve().parents[2] / "YOLOv11-RGBT"))
 
 # Import the specific module class so pickle can find it
 from ultralytics.nn.modules.block import GatedSpatialFusion
@@ -59,11 +60,11 @@ def inspect_weights(path):
 if __name__ == "__main__":
     weights = [
         # The user's specific weights
-        '/home/student/Toan/weights/FLIR_aligned3C-yolo11x-RGBT-midfusion-MCF-e300-16-lr0=0.01-warmup_epochs1-SGD.pt',
-        '/home/student/Toan/weights/LLVIP-yolo11x-RGBT-midfusion-MCF.pt', 
-        '/home/student/Toan/weights/M3FD-yolo11x-RGBT-midfusion-MCF-e300-16-lr0=0.001-warmup_epochs1-Adam.pt',
-        '/home/student/Toan/models/yolo26x_rgbt_init.pt',
-        '/home/student/Toan/models/yolo26x.pt'
+        str(Path(__file__).resolve().parents[2] / "weights/FLIR_aligned3C-yolo11x-RGBT-midfusion-MCF-e300-16-lr0=0.01-warmup_epochs1-SGD.pt"),
+        str(Path(__file__).resolve().parents[2] / "weights/LLVIP-yolo11x-RGBT-midfusion-MCF.pt"), 
+        str(Path(__file__).resolve().parents[2] / "weights/M3FD-yolo11x-RGBT-midfusion-MCF-e300-16-lr0=0.001-warmup_epochs1-Adam.pt"),
+        str(Path(__file__).resolve().parents[2] / "models/yolo26x_rgbt_init.pt"),
+        str(Path(__file__).resolve().parents[2] / "models/yolo26x.pt")
     ]
     
     for w in weights:

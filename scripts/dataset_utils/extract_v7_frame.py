@@ -5,8 +5,8 @@ from pathlib import Path
 
 
 def main():
-    video_path = Path("/home/student/Toan/results/video_inference_v7_final/final_VID_EO_34_scale0.66.mp4")
-    output_path = Path("/home/student/Toan/results/alignment_comparison/v7_scale066_sample.jpg")
+    video_path = (Path(__file__).resolve().parents[2] / "results/video_inference_v7_final/final_VID_EO_34_scale0.66.mp4")
+    output_path = (Path(__file__).resolve().parents[2] / "results/alignment_comparison/v7_scale066_sample.jpg")
     
     cap = cv2.VideoCapture(str(video_path))
     cap.set(cv2.CAP_PROP_POS_FRAMES, 250)

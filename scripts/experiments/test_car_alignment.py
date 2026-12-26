@@ -66,8 +66,8 @@ def find_best_alignment(rgb_full, ir_full, roi_box):
     return best_shift, best_aligned_img
 
 def main():
-    video_dir = Path("/home/student/Toan/data/VID_EO_36_extracted")
-    output_dir = Path("/home/student/Toan/results/car_alignment_20s")
+    video_dir = (Path(__file__).resolve().parents[2] / "data/VID_EO_36_extracted")
+    output_dir = (Path(__file__).resolve().parents[2] / "results/car_alignment_20s")
     output_dir.mkdir(parents=True, exist_ok=True)
     
     cap_rgb = cv2.VideoCapture(str(video_dir / "VID_EO_34.mp4"))

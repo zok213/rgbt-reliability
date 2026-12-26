@@ -51,7 +51,7 @@ class MCFTrainer(DetectionTrainer):
             return super().setup_model()
 
 def train():
-    project_root = Path("/home/student/Toan")
+    project_root = Path(__file__).resolve().parents[2]
     weights_path = project_root / "weights/LLVIP-yolo11x-RGBT-midfusion-MCF.pt"
     dataset_yaml = project_root / "datasets/vtmot_far/far_view.yaml"
     runs_dir = project_root / "runs"

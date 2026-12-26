@@ -1,7 +1,7 @@
 import torch
 from pathlib import Path
 
-MODEL_PATH = "/home/student/Toan/tracking/stage1/models/yolo26x_rgbt_framework_init.pt"
+MODEL_PATH = str(Path(__file__).resolve().parents[1] / "tracking/stage1/models/yolo26x_rgbt_framework_init.pt")
 
 def inspect_model():
     print(f"Loading {MODEL_PATH}")

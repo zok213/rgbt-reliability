@@ -37,8 +37,8 @@ def extract_sample_frame(video_path, frame_idx=100):
 
 
 def main():
-    video_dir = Path("/home/student/Toan/data/VID_EO_36_extracted")
-    output_dir = Path("/home/student/Toan/results/alignment_analysis")
+    video_dir = (Path(__file__).resolve().parents[2] / "data/VID_EO_36_extracted")
+    output_dir = (Path(__file__).resolve().parents[2] / "results/alignment_analysis")
     output_dir.mkdir(parents=True, exist_ok=True)
     
     video_pairs = [

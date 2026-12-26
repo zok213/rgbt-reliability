@@ -4,8 +4,8 @@ import cv2
 from pathlib import Path
 
 def main():
-    video_path = Path("/home/student/Toan/results/flir_heuristic_fix/FLIR_heuristic_shift_30pct.mp4")
-    output_path = Path("/home/student/Toan/results/sample_flir_heuristic_fix_020.jpg")
+    video_path = (Path(__file__).resolve().parents[2] / "results/flir_heuristic_fix/FLIR_heuristic_shift_30pct.mp4")
+    output_path = (Path(__file__).resolve().parents[2] / "results/sample_flir_heuristic_fix_020.jpg")
     
     cap = cv2.VideoCapture(str(video_path))
     cap.set(cv2.CAP_PROP_POS_FRAMES, 151) # 151 = Original Frame 451

@@ -133,10 +133,10 @@ def train_rgbt(epochs=100, batch_size=16, device='cuda:0'):
     print("=" * 60)
     
     # Paths
-    train_img = "/home/student/Toan/data/KUST4K_RGBT/images/train"
-    train_lbl = "/home/student/Toan/data/KUST4K_RGBT/labels/train"
-    val_img = "/home/student/Toan/data/KUST4K_RGBT/images/val"
-    val_lbl = "/home/student/Toan/data/KUST4K_RGBT/labels/val"
+    train_img = str(Path(__file__).resolve().parents[1] / "data/KUST4K_RGBT/images/train")
+    train_lbl = str(Path(__file__).resolve().parents[1] / "data/KUST4K_RGBT/labels/train")
+    val_img = str(Path(__file__).resolve().parents[1] / "data/KUST4K_RGBT/images/val")
+    val_lbl = str(Path(__file__).resolve().parents[1] / "data/KUST4K_RGBT/labels/val")
     
     # Datasets
     train_dataset = RGBTDataset(train_img, train_lbl, augment=True)
@@ -149,7 +149,7 @@ def train_rgbt(epochs=100, batch_size=16, device='cuda:0'):
     
     # Model
     print(f"\n[Model] Loading and modifying for 4-channel...")
-    pretrained = "/home/student/Toan/runs/detect/checkpoints/teacher/yolo26x_kust4k/weights/best.pt"
+    pretrained = str(Path(__file__).resolve().parents[1] / "runs/detect/checkpoints/teacher/yolo26x_kust4k/weights/best.pt")
     model = modify_yolo_4ch(pretrained, device)
     print(f"[Model] 4-channel YOLO26x ready on {device}")
     
@@ -163,7 +163,7 @@ def train_rgbt(epochs=100, batch_size=16, device='cuda:0'):
     
     # Since Ultralytics expects 3-channel, we'll use a custom approach
     # Save the modified model and train
-    save_dir = Path("/home/student/Toan/checkpoints/rgbt")
+    save_dir = (Path(__file__).resolve().parents[1] / "checkpoints/rgbt")
     save_dir.mkdir(parents=True, exist_ok=True)
     
     # Save initial 4ch weights
@@ -187,8 +187,8 @@ def create_4ch_png_dataset():
     """Create 4-channel dataset as 16-bit PNG for YOLO compatibility"""
     import os
     
-    src_root = Path("/home/student/Toan/data/KUST4K_RGBT")
-    dst_root = Path("/home/student/Toan/data/KUST4K_RGBT_png")
+    src_root = (Path(__file__).resolve().parents[1] / "data/KUST4K_RGBT")
+    dst_root = (Path(__file__).resolve().parents[1] / "data/KUST4K_RGBT_png")
     
     for split in ['train', 'val', 'test']:
         src_img = src_root / 'images' / split

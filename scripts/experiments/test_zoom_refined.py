@@ -35,8 +35,8 @@ def crop_and_resize(rgb_frame, ir_w, ir_h, scale):
 
 
 def main():
-    video_dir = Path("/home/student/Toan/data/VID_EO_36_extracted")
-    output_dir = Path("/home/student/Toan/results/zoom_tests_refined")
+    video_dir = (Path(__file__).resolve().parents[2] / "data/VID_EO_36_extracted")
+    output_dir = (Path(__file__).resolve().parents[2] / "results/zoom_tests_refined")
     output_dir.mkdir(parents=True, exist_ok=True)
     
     rgb_frame = extract_frame(video_dir / "VID_EO_34.mp4", 200)

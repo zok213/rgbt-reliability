@@ -17,8 +17,8 @@ import numpy as np
 from tqdm import tqdm
 
 # Config
-VT_MOT_ROOT = Path("/home/student/Toan/data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT")
-OUTPUT_DIR = Path("/home/student/Toan/data/VT-MOT_Viz_OneSubset")
+VT_MOT_ROOT = (Path(__file__).resolve().parents[1] / "data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT")
+OUTPUT_DIR = (Path(__file__).resolve().parents[1] / "data/VT-MOT_Viz_OneSubset")
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 CLASS_COLORS = {
@@ -139,7 +139,7 @@ if __name__ == "__main__":
         print("Usage: script.py <seq_name1> [seq_name2 ...]")
         # Default behavior: Search for a wurenji sequence
         print("Searching for a wurenji sequence...")
-        root = Path("/home/student/Toan/data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT/images/test")
+        root = (Path(__file__).resolve().parents[1] / "data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT/images/test")
         found = []
         for d in root.iterdir():
             if "wurenji" in d.name:

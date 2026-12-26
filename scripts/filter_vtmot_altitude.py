@@ -154,9 +154,9 @@ names:
 def main():
     import argparse
     parser = argparse.ArgumentParser(description='Filter VT-MOT by altitude')
-    parser.add_argument('--input', default='/home/student/Toan/data/VT-MOT',
+    parser.add_argument('--input', default=str(Path(__file__).resolve().parents[1] / "data/VT-MOT"),
                         help='VT-MOT root directory')
-    parser.add_argument('--output', default='/home/student/Toan/data/VT-MOT_filtered',
+    parser.add_argument('--output', default=str(Path(__file__).resolve().parents[1] / "data/VT-MOT_filtered"),
                         help='Output directory for filtered data')
     parser.add_argument('--min-alt', type=int, default=30, help='Minimum altitude (m)')
     parser.add_argument('--max-alt', type=int, default=50, help='Maximum altitude (m)')

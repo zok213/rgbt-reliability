@@ -1,10 +1,11 @@
+from pathlib import Path
 import torch
 from ultralytics import YOLO
 import torch.nn as nn
 
 def create_4ch_checkpoint():
-    src_path = '/home/student/Toan/runs/detect/checkpoints/teacher/yolo26x_kust4k/weights/best.pt'
-    dst_path = '/home/student/Toan/models/yolo26x_rgbt_init.pt'
+    src_path = str(Path(__file__).resolve().parents[1] / "runs/detect/checkpoints/teacher/yolo26x_kust4k/weights/best.pt")
+    dst_path = str(Path(__file__).resolve().parents[1] / "models/yolo26x_rgbt_init.pt")
     
     print(f"Loading {src_path}...")
     model = YOLO(src_path)

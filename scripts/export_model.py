@@ -47,8 +47,8 @@ def strip_optimizer(model_path, output_path=None):
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument('--input', default='/home/student/Toan/runs/detect/checkpoints/teacher/yolo26x_kust4k/weights/best.pt')
-    parser.add_argument('--output', default='/home/student/Toan/models/yolo26x_kust4k_best.pt')
+    parser.add_argument('--input', default=str(Path(__file__).resolve().parents[1] / "runs/detect/checkpoints/teacher/yolo26x_kust4k/weights/best.pt"))
+    parser.add_argument('--output', default=str(Path(__file__).resolve().parents[1] / "models/yolo26x_kust4k_best.pt"))
     args = parser.parse_args()
     
     Path(args.output).parent.mkdir(parents=True, exist_ok=True)

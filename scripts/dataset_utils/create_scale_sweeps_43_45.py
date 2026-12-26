@@ -69,7 +69,7 @@ def generate_sweep(scale, x_range, y_range, output_path, video_dir, target_frame
     writer.release()
 
 def main():
-    video_dir = Path("/home/student/Toan/data/VID_EO_36_extracted")
+    video_dir = (Path(__file__).resolve().parents[2] / "data/VID_EO_36_extracted")
     
     scales = [0.43, 0.44, 0.45]
     x_range = (0, 7)
@@ -77,7 +77,7 @@ def main():
     
     for s in scales:
         name = f"sweep_scale{str(s).replace('.','')}_0_7_64_67.mp4"
-        out_path = Path("/home/student/Toan/results") / name
+        out_path = (Path(__file__).resolve().parents[2] / "results") / name
         generate_sweep(s, x_range, y_range, out_path, video_dir)
         
     print("All done!")

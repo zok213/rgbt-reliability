@@ -6,11 +6,11 @@ import os
 from tqdm import tqdm
 
 # Config
-DATA_ROOT = Path("/home/student/Toan/data/VT-MOT_Person_Only")
+DATA_ROOT = (Path(__file__).resolve().parents[1] / "data/VT-MOT_Person_Only")
 IMG_DIR = DATA_ROOT / "images/train"
 IR_DIR = DATA_ROOT / "images_ir/train"
 LBL_DIR = DATA_ROOT / "labels/train"
-OUTPUT_VIDEO = "/home/student/Toan/dataset_verification_video.mp4"
+OUTPUT_VIDEO = str(Path(__file__).resolve().parents[1] / "dataset_verification_video.mp4")
 NUM_FRAMES = 300 # Visualize 10 seconds (30fps)
 
 def draw_boxes(img, label_path, color=(0, 255, 0)):

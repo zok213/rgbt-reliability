@@ -110,7 +110,7 @@ def train_rgbt_simple():
     # The 4-channel NPY requires custom dataloader integration
     
     # Train on the 3-channel version first as baseline
-    model = YOLO('/home/student/Toan/runs/detect/checkpoints/teacher/yolo26x_kust4k/weights/best.pt')
+    model = YOLO(str(Path(__file__).resolve().parents[1] / "runs/detect/checkpoints/teacher/yolo26x_kust4k/weights/best.pt"))
     
     # Since Ultralytics doesn't support 4ch natively,
     # we'll document the approach for custom implementation
@@ -124,8 +124,8 @@ if __name__ == '__main__':
     
     # Create dataset
     train_dataset = RGBTDataset(
-        img_dir='/home/student/Toan/data/KUST4K_RGBT/images/train',
-        lbl_dir='/home/student/Toan/data/KUST4K_RGBT/labels/train',
+        img_dir=str(Path(__file__).resolve().parents[1] / "data/KUST4K_RGBT/images/train"),
+        lbl_dir=str(Path(__file__).resolve().parents[1] / "data/KUST4K_RGBT/labels/train"),
         img_size=640,
         augment=True
     )
@@ -138,7 +138,7 @@ if __name__ == '__main__':
     
     # Create 4-ch model
     model = create_4ch_yolo(
-        '/home/student/Toan/runs/detect/checkpoints/teacher/yolo26x_kust4k/weights/best.pt',
+        str(Path(__file__).resolve().parents[1] / "runs/detect/checkpoints/teacher/yolo26x_kust4k/weights/best.pt"),
         device='cuda:1'
     )
     

@@ -21,8 +21,8 @@ logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(
 logger = logging.getLogger(__name__)
 
 # ===== Configuration =====
-VT_MOT_ROOT = Path("/home/student/Toan/data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT")
-OUTPUT_DIR = Path("/home/student/Toan/data/VT-MOT_4cls")
+VT_MOT_ROOT = (Path(__file__).resolve().parents[1] / "data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT")
+OUTPUT_DIR = (Path(__file__).resolve().parents[1] / "data/VT-MOT_4cls")
 DEVICE = "cuda:0" if torch.cuda.is_available() else "cpu"
 
 # Class mapping: Original VT-MOT -> Target 4-class

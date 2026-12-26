@@ -181,15 +181,15 @@ def main():
     
     device = 'cuda:0' if torch.cuda.is_available() else 'cpu'
     
-    model_path = "/home/student/Toan/checkpoints/rgbt_vtmot_ddp/best.pt"
+    model_path = str(Path(__file__).resolve().parents[1] / "checkpoints/rgbt_vtmot_ddp/best.pt")
     # Using KUST4K for eval (VT-MOT_RGBT missing labels)
-    val_img_dir = Path("/home/student/Toan/data/KUST4K_RGBT/images/val")
-    val_lbl_dir = Path("/home/student/Toan/data/KUST4K_RGBT/labels/val")
+    val_img_dir = (Path(__file__).resolve().parents[1] / "data/KUST4K_RGBT/images/val")
+    val_lbl_dir = (Path(__file__).resolve().parents[1] / "data/KUST4K_RGBT/labels/val")
     
     print(f"Loading model from {model_path}...")
     from ultralytics import YOLO
     
-    model_obj = YOLO("/home/student/Toan/models/yolo26x_rgbt_init.pt")
+    model_obj = YOLO(str(Path(__file__).resolve().parents[1] / "models/yolo26x_rgbt_init.pt"))
     state_dict = torch.load(model_path, map_location=device)
     model_obj.model.load_state_dict(state_dict)
     model_obj.model.to(device)
@@ -247,7 +247,7 @@ def main():
         'model': model_path
     }
     
-    results_path = Path("/home/student/Toan/checkpoints/rgbt_vtmot_ddp/eval_results.json")
+    results_path = (Path(__file__).resolve().parents[1] / "checkpoints/rgbt_vtmot_ddp/eval_results.json")
     with open(results_path, 'w') as f:
         json.dump(results, f, indent=2)
     print(f"\n✅ Results saved to {results_path}")

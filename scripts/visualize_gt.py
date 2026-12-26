@@ -14,8 +14,8 @@ import argparse
 from pathlib import Path
 
 # VT-MOT Config
-VT_MOT_ROOT = Path("/home/student/Toan/data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT")
-OUTPUT_DIR = Path("/home/student/Toan/data/VT-MOT_GT_Viz")
+VT_MOT_ROOT = (Path(__file__).resolve().parents[1] / "data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT")
+OUTPUT_DIR = (Path(__file__).resolve().parents[1] / "data/VT-MOT_GT_Viz")
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 # Color map for Classes (Arbitrary but distinct)

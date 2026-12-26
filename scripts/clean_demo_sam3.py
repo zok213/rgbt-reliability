@@ -9,14 +9,14 @@ import json
 from PIL import Image
 
 # Adjust path to find sam3
-sys.path.append("/home/student/Toan/sam3")
+sys.path.append(str(Path(__file__).resolve().parents[1] / "sam3"))
 from sam3.model_builder import build_sam3_image_model
 from sam3.model.sam3_image_processor import Sam3Processor
 
 # Config
 SEQ_NAME = "wurenji-0303-22"
-VT_MOT_ROOT = Path("/home/student/Toan/data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT")
-OUTPUT_DIR = Path("/home/student/Toan/data/SAM3_Cleaning_Demo")
+VT_MOT_ROOT = (Path(__file__).resolve().parents[1] / "data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT")
+OUTPUT_DIR = (Path(__file__).resolve().parents[1] / "data/SAM3_Cleaning_Demo")
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 # Prompts - User wants Person and Motorcycle. Everything else is distraction.

@@ -207,8 +207,8 @@ names:
 
 def main():
     # Paths
-    kust4k_root = "/home/student/Toan/data/KUST4K"
-    output_root = "/home/student/Toan/data/KUST4K_yolo"
+    kust4k_root = str(Path(__file__).resolve().parents[1] / "data/KUST4K")
+    output_root = str(Path(__file__).resolve().parents[1] / "data/KUST4K_yolo")
     
     # Convert
     converter = KUST4KConverter(kust4k_root, output_root)

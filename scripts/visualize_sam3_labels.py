@@ -98,9 +98,9 @@ if __name__ == "__main__":
     parser.add_argument("--seq", type=str, required=True, help="Sequence name")
     args = parser.parse_args()
     
-    VT_MOT_ROOT = "/home/student/Toan/data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT"
-    LABEL_ROOT = "/home/student/Toan/data/VT-MOT_4cls_SAM3/labels"
-    OUTPUT_DIR = "/home/student/Toan/data/VT-MOT_4cls_SAM3/viz"
+    VT_MOT_ROOT = str(Path(__file__).resolve().parents[1] / "data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT")
+    LABEL_ROOT = str(Path(__file__).resolve().parents[1] / "data/VT-MOT_4cls_SAM3/labels")
+    OUTPUT_DIR = str(Path(__file__).resolve().parents[1] / "data/VT-MOT_4cls_SAM3/viz")
     
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     visualize_sequence(args.seq, OUTPUT_DIR, LABEL_ROOT, VT_MOT_ROOT)

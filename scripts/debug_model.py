@@ -1,10 +1,11 @@
+from pathlib import Path
 import torch
 import torch.nn as nn
 from ultralytics import YOLO
 
 def debug_mod():
     print("Loading YOLO...")
-    model = YOLO('/home/student/Toan/runs/detect/checkpoints/teacher/yolo26x_kust4k/weights/best.pt')
+    model = YOLO(str(Path(__file__).resolve().parents[1] / "runs/detect/checkpoints/teacher/yolo26x_kust4k/weights/best.pt"))
     
     print("\nOriginal 1st layer:")
     print(model.model.model[0].conv.weight.shape)

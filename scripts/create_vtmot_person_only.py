@@ -16,8 +16,8 @@ from tqdm import tqdm
 import yaml
 
 # CONFIG
-VT_MOT_ROOT = Path("/home/student/Toan/data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT")
-OUTPUT_DIR = Path("/home/student/Toan/data/VT-MOT_Person_Only")
+VT_MOT_ROOT = (Path(__file__).resolve().parents[1] / "data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT")
+OUTPUT_DIR = (Path(__file__).resolve().parents[1] / "data/VT-MOT_Person_Only")
 
 # 1. Sequence Selection Logic
 PHOTO_SUBSET = [

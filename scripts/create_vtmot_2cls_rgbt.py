@@ -21,8 +21,8 @@ from tqdm import tqdm
 import argparse
 
 # Config
-VT_MOT_ROOT = Path("/home/student/Toan/data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT")
-OUTPUT_ROOT = Path("/home/student/Toan/data/VT-MOT_2cls_RGBT")
+VT_MOT_ROOT = (Path(__file__).resolve().parents[1] / "data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT")
+OUTPUT_ROOT = (Path(__file__).resolve().parents[1] / "data/VT-MOT_2cls_RGBT")
 
 # Class Map
 CLASS_MAP = {1: 0, 2: 1} # GT:1->Human, GT:2->Car

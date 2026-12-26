@@ -153,10 +153,10 @@ def main():
     epochs = 50
     batch_size = 4
     
-    train_img = "/home/student/Toan/data/VT-MOT_RGBT/images/train"
-    train_lbl = "/home/student/Toan/data/VT-MOT_RGBT/labels/train"
-    val_img = "/home/student/Toan/data/VT-MOT_RGBT/images/val"
-    val_lbl = "/home/student/Toan/data/VT-MOT_RGBT/labels/val"
+    train_img = str(Path(__file__).resolve().parents[1] / "data/VT-MOT_RGBT/images/train")
+    train_lbl = str(Path(__file__).resolve().parents[1] / "data/VT-MOT_RGBT/labels/train")
+    val_img = str(Path(__file__).resolve().parents[1] / "data/VT-MOT_RGBT/images/val")
+    val_lbl = str(Path(__file__).resolve().parents[1] / "data/VT-MOT_RGBT/labels/val")
     
     train_dataset = RGBTDataset(train_img, train_lbl, augment=True)
     # Enable Validation
@@ -168,10 +168,10 @@ def main():
     from ultralytics import YOLO
     
     # Load Phase 1 Checkpoint (Epoch 90)
-    phase1_ckpt = "/home/student/Toan/checkpoints/rgbt/epoch90_v6.pt"
+    phase1_ckpt = str(Path(__file__).resolve().parents[1] / "checkpoints/rgbt/epoch90_v6.pt")
     print(f"Loading Phase 1 weights: {phase1_ckpt}...", flush=True)
     
-    model = YOLO("/home/student/Toan/models/yolo26x_rgbt_init.pt")
+    model = YOLO(str(Path(__file__).resolve().parents[1] / "models/yolo26x_rgbt_init.pt"))
     state_dict = torch.load(phase1_ckpt)
     try:
         model.model.load_state_dict(state_dict)
@@ -200,7 +200,7 @@ def main():
     
     print(f"Starting fine-tuning on {len(train_dataset)} train, {len(val_dataset)} val images...", flush=True)
     
-    save_dir = Path("/home/student/Toan/checkpoints/rgbt_vtmot")
+    save_dir = (Path(__file__).resolve().parents[1] / "checkpoints/rgbt_vtmot")
     save_dir.mkdir(parents=True, exist_ok=True)
     
     best_val_loss = float('inf')

@@ -15,8 +15,8 @@ from tqdm import tqdm
 import zipfile
 
 # Config
-VT_MOT_ROOT = Path("/home/student/Toan/data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT")
-OUTPUT_DIR = Path("/home/student/Toan/data/VT-MOT_Viz_Bulk")
+VT_MOT_ROOT = (Path(__file__).resolve().parents[1] / "data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT")
+OUTPUT_DIR = (Path(__file__).resolve().parents[1] / "data/VT-MOT_Viz_Bulk")
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 # 1. Base list (Photo subset confirmed by user)

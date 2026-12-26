@@ -15,6 +15,7 @@ Usage:
     torchrun --nproc_per_node=2 train_vi_reid_ddp.py
 """
 
+from pathlib import Path
 import os
 import glob
 import re
@@ -33,7 +34,7 @@ from collections import defaultdict
 import numpy as np
 
 # --- CONFIG ---
-DATA_ROOT = "/home/student/Toan/data/VT-MOT_ReID_Person_Only"
+DATA_ROOT = str(Path(__file__).resolve().parents[1] / "data/VT-MOT_ReID_Person_Only")
 BATCH_SIZE = 256  # Per GPU (Total 512)
 NUM_INSTANCES = 8 # Images per identity
 IMG_SIZE = (256, 128)

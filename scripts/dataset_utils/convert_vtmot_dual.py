@@ -14,8 +14,8 @@ from configparser import ConfigParser
 from tqdm import tqdm
 
 # ============ CONFIGURATION ============
-SOURCE_ROOT = Path("/home/student/Toan/datasets/VTMOT_train_extracted/data1/Datasets/Tracking/MOT/VTMOT/images/train")
-OUTPUT_BASE = Path("/home/student/Toan/datasets")
+SOURCE_ROOT = (Path(__file__).resolve().parents[2] / "datasets/VTMOT_train_extracted/data1/Datasets/Tracking/MOT/VTMOT/images/train")
+OUTPUT_BASE = (Path(__file__).resolve().parents[2] / "datasets")
 
 # Dataset 1: Near View (close-range detection)
 NEAR_VIEW_PREFIXES = ["LasHeR", "photo", "qiuxing", "RGBT234"]

@@ -22,8 +22,8 @@ def crop_and_scale(rgb, w_ir, h_ir, scale):
     return cv2.resize(rgb_crop, (w_ir, h_ir))
 
 def main():
-    video_dir = Path("/home/student/Toan/data/VID_EO_36_extracted")
-    output_dir = Path("/home/student/Toan/results/person_alignment")
+    video_dir = (Path(__file__).resolve().parents[2] / "data/VID_EO_36_extracted")
+    output_dir = (Path(__file__).resolve().parents[2] / "results/person_alignment")
     output_dir.mkdir(parents=True, exist_ok=True)
     
     # Frame 250 has the standing person clearly visible

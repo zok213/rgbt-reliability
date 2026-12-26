@@ -113,12 +113,12 @@ def compare_models(models_dict, data_yaml):
 
 if __name__ == "__main__":
     models = {
-        'YOLOv26x (Teacher)': '/home/student/Toan/tracking/stage1/runs/vtmot_framework/v17_rgbt_yolo26x8/weights/best.pt',
-        'YOLOv26m (Student 1)': '/home/student/Toan/tracking/stage1/runs/distillation/distill_26x_to_26m_timestamp/weights/best.pt',
-        'YOLOv26s (Student 2a)': '/home/student/Toan/tracking/stage1/runs/distillation/distill_26m_to_26s_timestamp/weights/best.pt',
-        'YOLOv26n (Student 2b)': '/home/student/Toan/tracking/stage1/runs/distillation/distill_26m_to_26n_timestamp/weights/best.pt'
+        'YOLOv26x (Teacher)': str(Path(__file__).resolve().parents[1] / "tracking/stage1/runs/vtmot_framework/v17_rgbt_yolo26x8/weights/best.pt"),
+        'YOLOv26m (Student 1)': str(Path(__file__).resolve().parents[1] / "tracking/stage1/runs/distillation/distill_26x_to_26m_timestamp/weights/best.pt"),
+        'YOLOv26s (Student 2a)': str(Path(__file__).resolve().parents[1] / "tracking/stage1/runs/distillation/distill_26m_to_26s_timestamp/weights/best.pt"),
+        'YOLOv26n (Student 2b)': str(Path(__file__).resolve().parents[1] / "tracking/stage1/runs/distillation/distill_26m_to_26n_timestamp/weights/best.pt")
     }
     
-    data_yaml = '/home/student/Toan/tracking/stage1/configs/vtmot_rgbt.yaml'
+    data_yaml = str(Path(__file__).resolve().parents[1] / "tracking/stage1/configs/vtmot_rgbt.yaml")
     
     compare_models(models, data_yaml)

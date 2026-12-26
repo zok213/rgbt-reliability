@@ -175,8 +175,8 @@ channels: 4  # [R, G, B, T]
 def main():
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument('--input', default='/home/student/Toan/data/VT-MOT')
-    parser.add_argument('--output', default='/home/student/Toan/data/VT-MOT_RGBT')
+    parser.add_argument('--input', default=str(Path(__file__).resolve().parents[1] / "data/VT-MOT"))
+    parser.add_argument('--output', default=str(Path(__file__).resolve().parents[1] / "data/VT-MOT_RGBT"))
     args = parser.parse_args()
     
     creator = RGBTDatasetCreator(args.input, args.output)

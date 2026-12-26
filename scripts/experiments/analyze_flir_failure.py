@@ -9,7 +9,7 @@ import torch
 import numpy as np
 from pathlib import Path
 
-sys.path.insert(0, "/home/student/Toan/YOLOv11-RGBT")
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "YOLOv11-RGBT"))
 from ultralytics import YOLO
 from ultralytics.utils.ops import non_max_suppression
 
@@ -73,7 +73,7 @@ def run_test(model, rgb, ir, conf, iou, title):
     return vis
 
 def main():
-    root = Path("/home/student/Toan")
+    root = Path(__file__).resolve().parents[2]
     rgb_path = root / "data/VID_EO_36_extracted/VID_EO_34.mp4"
     ir_path = root / "data/VID_EO_36_extracted/VID_IR_34.mp4"
     weight_path = root / "weights/FLIR_aligned3C-yolo11x-RGBT-midfusion-MCF-e300-16-lr0=0.01-warmup_epochs1-SGD.pt"

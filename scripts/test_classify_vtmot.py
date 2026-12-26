@@ -3,14 +3,14 @@
 Quick test of vehicle classification on a single sequence
 """
 import sys
-sys.path.insert(0, '/home/student/Toan/scripts')
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from classify_vtmot_vehicles import VehicleClassifier, process_sequence
 from pathlib import Path
 
 # Test on one sequence
-VT_MOT_ROOT = Path("/home/student/Toan/data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT")
-OUTPUT_DIR = Path("/home/student/Toan/data/VT-MOT_4cls_test")
+VT_MOT_ROOT = (Path(__file__).resolve().parents[1] / "data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT")
+OUTPUT_DIR = (Path(__file__).resolve().parents[1] / "data/VT-MOT_4cls_test")
 
 # Find first sequence
 test_seq = VT_MOT_ROOT / "images" / "test" / "photo-0310-40"

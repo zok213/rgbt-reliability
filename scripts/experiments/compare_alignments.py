@@ -15,7 +15,7 @@ def extract_frame_from_video(video_path, frame_idx=200):
 
 
 def main():
-    results_dir = Path("/home/student/Toan/results")
+    results_dir = (Path(__file__).resolve().parents[2] / "results")
     output_dir = results_dir / "alignment_comparison"
     output_dir.mkdir(parents=True, exist_ok=True)
     
@@ -34,7 +34,7 @@ def main():
                 print(f"Saved: {output_path}")
     
     # Also extract from raw videos to show alignment regions
-    video_dir = Path("/home/student/Toan/data/VID_EO_36_extracted")
+    video_dir = (Path(__file__).resolve().parents[2] / "data/VID_EO_36_extracted")
     rgb_path = video_dir / "VID_EO_34.mp4"
     ir_path = video_dir / "VID_IR_34.mp4"
     

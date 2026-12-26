@@ -59,7 +59,7 @@ def collate_fn(batch):
 
 def audit_phase1():
     device = 'cuda:0'
-    ckpt_path = "/home/student/Toan/checkpoints/rgbt/epoch90_v6.pt" # The stable one
+    ckpt_path = str(Path(__file__).resolve().parents[1] / "checkpoints/rgbt/epoch90_v6.pt") # The stable one
     
     print("="*60)
     print("DEEP AUDIT: KUST4K RGBT Phase 1")
@@ -67,8 +67,8 @@ def audit_phase1():
     
     # 1. VISUALIZATION CHECK
     ds = RGBTDatasetCheck(
-        "/home/student/Toan/data/KUST4K_RGBT/images/train",
-        "/home/student/Toan/data/KUST4K_RGBT/labels/train"
+        str(Path(__file__).resolve().parents[1] / "data/KUST4K_RGBT/images/train"),
+        str(Path(__file__).resolve().parents[1] / "data/KUST4K_RGBT/labels/train")
     )
     loader = torch.utils.data.DataLoader(ds, batch_size=4, collate_fn=collate_fn)
     
@@ -99,7 +99,7 @@ def audit_phase1():
         cv2.rectangle(rgb, (x1, y1), (x2, y2), (0, 255, 0), 2)
         cv2.rectangle(tir, (x1, y1), (x2, y2), (255, 255, 255), 2)
         
-    debug_path = "/home/student/Toan/audit_sample.jpg"
+    debug_path = str(Path(__file__).resolve().parents[1] / "audit_sample.jpg")
     # Side by side
     tir_colored = cv2.cvtColor(tir, cv2.COLOR_GRAY2BGR)
     vis = np.hstack([rgb, tir_colored])
@@ -109,7 +109,7 @@ def audit_phase1():
     # 2. MODEL & LOSS CHECK
     print(f"\n--- Model & Loss Breakdown ---")
     # Load model
-    model = YOLO("/home/student/Toan/models/yolo26x_rgbt_init.pt")
+    model = YOLO(str(Path(__file__).resolve().parents[1] / "models/yolo26x_rgbt_init.pt"))
     # Load weights
     state_dict = torch.load(ckpt_path)
     model.model.load_state_dict(state_dict)

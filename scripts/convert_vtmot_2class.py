@@ -8,7 +8,7 @@ No AI needed - uses verified GT mappings:
   - GT Class 2 → YOLO Class 1 (Car/Vehicle)
 
 Outputs:
-  - /home/student/Toan/data/VT-MOT_2cls/
+  - ./data/VT-MOT_2cls/
     ├── train/images/
     ├── train/labels/
     ├── val/images/
@@ -24,8 +24,8 @@ from tqdm import tqdm
 from collections import defaultdict
 
 # Config
-VT_MOT_ROOT = Path("/home/student/Toan/data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT")
-OUTPUT_DIR = Path("/home/student/Toan/data/VT-MOT_2cls")
+VT_MOT_ROOT = (Path(__file__).resolve().parents[1] / "data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT")
+OUTPUT_DIR = (Path(__file__).resolve().parents[1] / "data/VT-MOT_2cls")
 
 # Class Mapping (Verified by user)
 CLASS_MAP = {

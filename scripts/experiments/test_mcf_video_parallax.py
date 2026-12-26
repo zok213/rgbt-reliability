@@ -17,7 +17,7 @@ import numpy as np
 from pathlib import Path
 from tqdm import tqdm
 
-sys.path.insert(0, "/home/student/Toan/YOLOv11-RGBT")
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "YOLOv11-RGBT"))
 
 from ultralytics import YOLO
 from ultralytics.utils.ops import non_max_suppression
@@ -242,7 +242,7 @@ def process_video_pair(rgb_path, ir_path, output_path, nn_model, config, conf=0.
 
 
 def main():
-    project_root = Path("/home/student/Toan")
+    project_root = Path(__file__).resolve().parents[2]
     video_dir = project_root / "data/VID_EO_36_extracted"
     output_dir = project_root / "results/video_inference_parallax"
     output_dir.mkdir(parents=True, exist_ok=True)

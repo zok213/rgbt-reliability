@@ -1,8 +1,9 @@
+from pathlib import Path
 from ultralytics import YOLO
 import torch
 
 def check():
-    path = "/home/student/Toan/models/yolo26x_rgbt_init.pt"
+    path = str(Path(__file__).resolve().parents[1] / "models/yolo26x_rgbt_init.pt")
     model = YOLO(path)
     img = torch.randn(1, 4, 640, 640)
     

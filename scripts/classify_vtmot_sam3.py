@@ -16,7 +16,7 @@ import os
 from pathlib import Path
 
 # Add SAM3 to path
-SAM3_PATH = "/home/student/Toan/sam3"
+SAM3_PATH = str(Path(__file__).resolve().parents[1] / "sam3")
 if SAM3_PATH not in sys.path:
     sys.path.append(SAM3_PATH)
 
@@ -38,8 +38,8 @@ logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(message)s')
 logger = logging.getLogger(__name__)
 
 # ===== Configuration =====
-VT_MOT_ROOT = Path("/home/student/Toan/data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT")
-OUTPUT_DIR = Path("/home/student/Toan/data/VT-MOT_4cls_SAM3")
+VT_MOT_ROOT = (Path(__file__).resolve().parents[1] / "data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT")
+OUTPUT_DIR = (Path(__file__).resolve().parents[1] / "data/VT-MOT_4cls_SAM3")
 DEVICE = "cuda:0" if torch.cuda.is_available() else "cpu"
 
 VEHICLE_TO_ID = {"motorcycle": 0, "car": 1, "truck": 2, "bus": 2}  # bus -> truck

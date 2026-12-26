@@ -2,8 +2,8 @@ import torch
 import yaml
 from pathlib import Path
 
-CKPT_PATH = "/home/student/Toan/tracking/stage1/models/yolo26x_rgbt_framework_init.pt"
-OUTPUT_YAML = "/home/student/Toan/tracking/stage1/configs/yolo26x_rgbt.yaml"
+CKPT_PATH = str(Path(__file__).resolve().parents[1] / "tracking/stage1/models/yolo26x_rgbt_framework_init.pt")
+OUTPUT_YAML = str(Path(__file__).resolve().parents[1] / "tracking/stage1/configs/yolo26x_rgbt.yaml")
 
 def extract_yaml():
     print(f"Loading {CKPT_PATH}...")

@@ -4,8 +4,8 @@ import cv2
 from pathlib import Path
 
 def main():
-    video_path = Path("/home/student/Toan/results/video_inference_scale0415/det_VID_EO_34_0415.mp4")
-    output_path = Path("/home/student/Toan/results/sample_inference_0415.jpg")
+    video_path = (Path(__file__).resolve().parents[2] / "results/video_inference_scale0415/det_VID_EO_34_0415.mp4")
+    output_path = (Path(__file__).resolve().parents[2] / "results/sample_inference_0415.jpg")
     
     cap = cv2.VideoCapture(str(video_path))
     # Frame 250 (Action area)

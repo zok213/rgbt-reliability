@@ -9,8 +9,8 @@ import os
 device = 'cuda:0' if torch.cuda.is_available() else 'cpu'
 
 # Paths
-ckpt_path = Path("/home/student/Toan/checkpoints/vtmot_person_only_rgbt/epoch1.pt")
-data_root = Path("/home/student/Toan/data/VT-MOT_Person_Only")
+ckpt_path = (Path(__file__).resolve().parents[1] / "checkpoints/vtmot_person_only_rgbt/epoch1.pt")
+data_root = (Path(__file__).resolve().parents[1] / "data/VT-MOT_Person_Only")
 img_path = data_root / "images/train/photo-0306-01_000001.jpg"
 ir_path  = data_root / "images_ir/train/photo-0306-01_000001.jpg"
 
@@ -25,7 +25,7 @@ try:
     # But usually YOLO(ckpt) works if it's a full checkpoint. 
     # Our script saves `state_dict`. So we need structure.
     # Load structure
-    init_path = "/home/student/Toan/models/yolo26x_rgbt_init.pt"
+    init_path = str(Path(__file__).resolve().parents[1] / "models/yolo26x_rgbt_init.pt")
     model = YOLO(init_path) 
     
     # SURGERY: We MUST replicate the training surgery (nc=1)

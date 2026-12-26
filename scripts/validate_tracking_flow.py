@@ -9,7 +9,7 @@ from pathlib import Path
 from datetime import datetime
 
 # Add pipeline scripts to path
-sys.path.insert(0, "/home/student/Toan/tracking/stage1/scripts")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tracking/stage1/scripts"))
 from ultralytics import YOLO
 
 # MOCK VI-ReID model import (assuming we can reuse the validation logic or just a placeholder if model is complex to load without full codebase)
@@ -19,7 +19,7 @@ from ultralytics import YOLO
 # So we need REAL validation.
 
 # Define Paths
-ROOT = Path("/home/student/Toan")
+ROOT = Path(__file__).resolve().parents[1]
 YOLO_WEIGHTS = ROOT / "tracking/stage1/runs/vtmot_framework/v17_rgbt_yolo26x8/weights/best.pt" # Using Teacher for now as 26m is training? 
 # Or finding the previous 26m run.
 # User said "check the current training check the check best.pt". 

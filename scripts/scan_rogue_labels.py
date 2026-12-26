@@ -1,6 +1,6 @@
 from pathlib import Path
 
-DATASET_ROOT = Path("/home/student/Toan/data/VT-MOT_Person_Only/labels/train")
+DATASET_ROOT = (Path(__file__).resolve().parents[1] / "data/VT-MOT_Person_Only/labels/train")
 rogue_count = 0
 scanned_count = 0
 

@@ -1,12 +1,13 @@
+from pathlib import Path
 from ultralytics import YOLO
 import os
 import cv2
 
 # Weights
-weights_path = "/home/student/Toan/weights/FLIR_aligned3C-yolo11x-RGBT-midfusion-MCF-e300-16-lr0=0.01-warmup_epochs1-SGD.pt"
+weights_path = str(Path(__file__).resolve().parents[2] / "weights/FLIR_aligned3C-yolo11x-RGBT-midfusion-MCF-e300-16-lr0=0.01-warmup_epochs1-SGD.pt")
 
 # Image Source
-source_dir = "/home/student/Toan/data_processing/dataset_roboflow/video_47/images"
+source_dir = str(Path(__file__).resolve().parents[2] / "data_processing/dataset_roboflow/video_47/images")
 # Get first RGB image
 files = sorted([f for f in os.listdir(source_dir) if "_rgb.jpg" in f])
 if not files:

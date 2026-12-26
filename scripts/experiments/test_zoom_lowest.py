@@ -8,8 +8,8 @@ import numpy as np
 from pathlib import Path
 
 def main():
-    video_dir = Path("/home/student/Toan/data/VID_EO_36_extracted")
-    output_dir = Path("/home/student/Toan/results/zoom_tests_035_045")
+    video_dir = (Path(__file__).resolve().parents[2] / "data/VID_EO_36_extracted")
+    output_dir = (Path(__file__).resolve().parents[2] / "results/zoom_tests_035_045")
     output_dir.mkdir(parents=True, exist_ok=True)
     
     # Extract frame 250 (good visibility of person and car)

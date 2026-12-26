@@ -9,9 +9,9 @@ from pathlib import Path
 from tqdm import tqdm
 
 # Config
-SOURCE_ROOT = Path("/home/student/Toan/data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT/images") # We found 'test' here. 
+SOURCE_ROOT = (Path(__file__).resolve().parents[1] / "data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT/images") # We found 'test' here. 
 # We will scan BOTH train and test if they exist.
-OUTPUT_ROOT = Path("/home/student/Toan/data/VT-MOT_Visible_Person_Drone")
+OUTPUT_ROOT = (Path(__file__).resolve().parents[1] / "data/VT-MOT_Visible_Person_Drone")
 KEYWORDS = ["qiuxing", "photo", "lasher", "RGBT"]
 TARGET_CLASS_ID = 1 # Person in GT
 YOLO_CLASS_ID = 0   # Person in YOLO

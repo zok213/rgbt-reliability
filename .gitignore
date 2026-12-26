@@ -1,18 +1,43 @@
-# VT-MOT Project - Git Ignore File
-# Optimized for ML/DL projects
+# rgbt-track — Git Ignore Configuration
 
 # ============================================
-# DATA & LARGE FILES
+# PRIVATE / RAW DATASETS & MEDIA (NEVER COMMIT)
 # ============================================
 data/
+datasets/*/images/
+datasets/*/labels/
+!datasets/vtmot_far/far_view_clean.yaml
+!datasets/vtmot_near/near_view_clean.yaml
 *.zip
 *.tar.gz
 *.tar
 *.rar
 *.7z
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.webm
+*.npy
+*.npz
 
-# Model checkpoints (large binary files)
+# Unpublished manuscripts, third-party PDFs, internal notes
+*.pdf
+notes/
+private/
+scratch/
+
+# ============================================
+# CHECKPOINTS, RUNS & LOGS
+# ============================================
+weights/
 checkpoints/
+runs/
+wandb/
+mlruns/
+tensorboard/
+logs/
+*.log
 *.pt
 *.pth
 *.onnx
@@ -20,15 +45,20 @@ checkpoints/
 *.hef
 *.engine
 *.trt
-
-# Training runs and experiments
-runs/
-wandb/
-mlruns/
-tensorboard/
+*.tflite
 
 # ============================================
-# PYTHON
+# SECRETS & CREDENTIALS
+# ============================================
+.env
+.env.*
+*.key
+*.pem
+*credentials*
+*secret*
+
+# ============================================
+# PYTHON & PACKAGING
 # ============================================
 __pycache__/
 *.py[cod]
@@ -50,6 +80,9 @@ wheels/
 *.egg-info/
 .installed.cfg
 *.egg
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
 
 # Virtual environments
 venv/
@@ -58,62 +91,18 @@ env/
 .venv/
 
 # ============================================
-# IDE & EDITORS
+# IDE, OS & JUPYTER
 # ============================================
 .idea/
 .vscode/
 *.swp
 *.swo
 *~
-.spyderproject
-.spyproject
-.ropeproject
-
-# ============================================
-# OS SPECIFIC
-# ============================================
 .DS_Store
-.DS_Store?
-._*
-.Spotlight-V100
-.Trashes
-ehthumbs.db
 Thumbs.db
-*.log
-
-# ============================================
-# JUPYTER
-# ============================================
+ehthumbs.db
 .ipynb_checkpoints/
 *.ipynb_checkpoints
-
-# ============================================
-# LOGS & TEMP
-# ============================================
-logs/
-*.log
 tmp/
 temp/
 *.tmp
-
-# ============================================
-# KEEP THESE (use .gitkeep in empty dirs)
-# ============================================
-# !configs/
-# !scripts/
-# !docs/
-# !code/
-
-# ============================================
-# EXCEPTIONS - TRACK THESE
-# ============================================
-!configs/*.yaml
-!configs/*.yml
-!scripts/*.py
-!scripts/*.sh
-!docs/*.md
-!docs/**/*.md
-
-# Dataset YAML configs (critical for reproducibility)
-!datasets/vtmot_far/far_view_clean.yaml
-!datasets/vtmot_near/near_view_clean.yaml

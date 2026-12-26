@@ -12,9 +12,9 @@ from tqdm import tqdm
 import shutil
 
 def create_kust4k_rgbt():
-    kust4k_root = Path("/home/student/Toan/data/KUST4K/Kust4K")
-    output_root = Path("/home/student/Toan/data/KUST4K_RGBT")
-    labels_src = Path("/home/student/Toan/data/KUST4K_yolo/labels")
+    kust4k_root = (Path(__file__).resolve().parents[1] / "data/KUST4K/Kust4K")
+    output_root = (Path(__file__).resolve().parents[1] / "data/KUST4K_RGBT")
+    labels_src = (Path(__file__).resolve().parents[1] / "data/KUST4K_yolo/labels")
     
     rgb_dir = kust4k_root / "RGB"
     tir_dir = kust4k_root / "TIR"

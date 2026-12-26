@@ -8,8 +8,8 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from tqdm import tqdm
 
 # --- CONFIGURATION ---
-SOURCE_ROOT = Path("/home/student/Toan/datasets/VTMOT_train_extracted/data1/Datasets/Tracking/MOT/VTMOT/images/train")
-OUTPUT_ROOT = Path("/home/student/Toan/datasets")
+SOURCE_ROOT = (Path(__file__).resolve().parents[2] / "datasets/VTMOT_train_extracted/data1/Datasets/Tracking/MOT/VTMOT/images/train")
+OUTPUT_ROOT = (Path(__file__).resolve().parents[2] / "datasets")
 NUM_WORKERS = 16  # Parallel workers
 
 # Dataset definitions

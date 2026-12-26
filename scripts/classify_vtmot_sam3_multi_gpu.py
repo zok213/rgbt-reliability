@@ -20,7 +20,7 @@ import multiprocessing as mp
 import time
 
 # Add SAM3 to path
-SAM3_PATH = "/home/student/Toan/sam3"
+SAM3_PATH = str(Path(__file__).resolve().parents[1] / "sam3")
 if SAM3_PATH not in sys.path:
     sys.path.append(SAM3_PATH)
 
@@ -33,9 +33,9 @@ import logging
 import traceback
 
 # ===== Configuration =====
-VT_MOT_ROOT = Path("/home/student/Toan/data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT")
-OUTPUT_DIR = Path("/home/student/Toan/data/VT-MOT_4cls_SAM3")
-LOG_DIR = Path("/home/student/Toan/logs")
+VT_MOT_ROOT = (Path(__file__).resolve().parents[1] / "data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT")
+OUTPUT_DIR = (Path(__file__).resolve().parents[1] / "data/VT-MOT_4cls_SAM3")
+LOG_DIR = (Path(__file__).resolve().parents[1] / "logs")
 LOG_DIR.mkdir(parents=True, exist_ok=True)
 
 # Mappings

@@ -1,16 +1,12 @@
 # VT-MOT Dataset Configuration for YOLO
-# Path relative to project root or absolute
+# Relative to the repository root (override with RGBT_DATA_ROOT or CLI --data)
 
-path: /home/student/Toan/data/VT-MOT
+path: ./data/VT-MOT
 train: images/train
 val: images/val
 test: images/test
 
-# Classes
 nc: 2
 names:
   0: person
   1: vehicle
-
-# Note: This config assumes VT-MOT dataset structure
-# If structure differs after extraction, update paths accordingly

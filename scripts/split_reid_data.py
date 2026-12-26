@@ -1,10 +1,11 @@
+from pathlib import Path
 import os
 import glob
 import shutil
 import random
 import re
 
-DATA_ROOT = "/home/student/Toan/data/VT-MOT_ReID_Person_Only"
+DATA_ROOT = str(Path(__file__).resolve().parents[1] / "data/VT-MOT_ReID_Person_Only")
 TRAIN_RGB = os.path.join(DATA_ROOT, "bounding_box_train")
 TRAIN_IR = os.path.join(DATA_ROOT, "ir_bounding_box_train")
 TEST_RGB = os.path.join(DATA_ROOT, "bounding_box_test")

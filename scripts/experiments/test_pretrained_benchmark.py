@@ -12,7 +12,7 @@ import numpy as np
 from pathlib import Path
 from tqdm import tqdm
 
-sys.path.insert(0, "/home/student/Toan/YOLOv11-RGBT")
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "YOLOv11-RGBT"))
 from ultralytics import YOLO
 from ultralytics.utils.ops import non_max_suppression
 
@@ -121,7 +121,7 @@ def process_video(rgb_path, ir_path, out_path, model, title, max_frames=300):
     return avg
 
 def main():
-    base_dir = Path("/home/student/Toan")
+    base_dir = Path(__file__).resolve().parents[2]
     video_dir = base_dir / "data/VID_EO_36_extracted"
     out_dir = base_dir / "results/pretrained_bench_0415"
     out_dir.mkdir(exist_ok=True, parents=True)

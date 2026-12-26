@@ -60,7 +60,7 @@ def clean_labels(labels_dir):
     return fixed_count, total_files
 
 if __name__ == "__main__":
-    base_dir = Path("/home/student/Toan/datasets/vtmot_rgbt/labels")
+    base_dir = (Path(__file__).resolve().parents[2] / "datasets/vtmot_rgbt/labels")
     
     for split in ['train', 'val']:
         labels_dir = base_dir / split

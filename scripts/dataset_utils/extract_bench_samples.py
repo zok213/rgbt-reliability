@@ -13,7 +13,7 @@ def extract(video_path, out_path):
         print(f"Saved: {out_path}")
 
 def main():
-    root = Path("/home/student/Toan/results/pretrained_bench_0415")
+    root = (Path(__file__).resolve().parents[2] / "results/pretrained_bench_0415")
     
     extract(root / "det_VID_EO_34_LLVIP.mp4", root / "sample_LLVIP.jpg")
     extract(root / "det_VID_EO_34_M3FD.mp4", root / "sample_M3FD.jpg")

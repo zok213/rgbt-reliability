@@ -146,15 +146,15 @@ def main():
     batch_size = 16
     
     # Dataset check
-    train_dataset = RGBTDataset("/home/student/Toan/data/KUST4K_RGBT/images/train", "/home/student/Toan/data/KUST4K_RGBT/labels/train", augment=True)
-    val_dataset = RGBTDataset("/home/student/Toan/data/KUST4K_RGBT/images/val", "/home/student/Toan/data/KUST4K_RGBT/labels/val", augment=False)
+    train_dataset = RGBTDataset(str(Path(__file__).resolve().parents[1] / "data/KUST4K_RGBT/images/train"), str(Path(__file__).resolve().parents[1] / "data/KUST4K_RGBT/labels/train"), augment=True)
+    val_dataset = RGBTDataset(str(Path(__file__).resolve().parents[1] / "data/KUST4K_RGBT/images/val"), str(Path(__file__).resolve().parents[1] / "data/KUST4K_RGBT/labels/val"), augment=False)
     
     train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True, collate_fn=collate_fn, num_workers=4)
     val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False, collate_fn=collate_fn, num_workers=2)
     
     # Load PRE-MODIFIED 4-channel Model
     from ultralytics import YOLO
-    model_path = "/home/student/Toan/models/yolo26x_rgbt_init.pt"
+    model_path = str(Path(__file__).resolve().parents[1] / "models/yolo26x_rgbt_init.pt")
     print(f"\n[Model] Loading pre-modified 4-channel model: {model_path}")
     
     model = YOLO(model_path)
@@ -179,7 +179,7 @@ def main():
         print(f"Epoch {epoch+1}/{epochs} | Loss: {loss:.4f}")
         
         if (epoch+1) % 10 == 0:
-            torch.save(model.model.state_dict(), f"/home/student/Toan/checkpoints/rgbt/epoch{epoch+1}_v3.pt")
+            torch.save(model.model.state_dict(), fstr(Path(__file__).resolve().parents[1] / "checkpoints/rgbt/epoch{epoch+1}_v3.pt"))
 
 if __name__ == '__main__':
     main()

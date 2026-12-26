@@ -1,0 +1,86 @@
+# Mathematical Formulation & Complexity Analysis
+
+All equations below match [`GatedSpatialFusion_V3`](../YOLOv11-RGBT/ultralytics/nn/modules/block.py#L1663) and [`GatedDetectionLoss`](../gate_supervision.py) line-for-line.
+
+## 1. Dual-Stream Input & Modality Token Dropout
+
+Given multi-spectral input $\mathbf{X} \in \mathbb{R}^{B \times C_{\mathrm{in}} \times H_0 \times W_0}$ ($C_{\mathrm{in}} \in \{4, 6\}$), channel slicers isolate $\mathbf{I}_{\mathrm{rgb}} = \mathbf{X}_{:,0:3} \in \mathbb{R}^{B \times 3 \times H_0 \times W_0}$ and $\mathbf{I}_{\mathrm{ir}} = \mathbf{X}_{:,3:4} \in \mathbb{R}^{B \times 1 \times H_0 \times W_0}$. At pyramid scale $l \in \{P_3, P_4, P_5\}$ with spatial size $(H, W)$ and per-stream width $C = c_1 / 2$, the RGB and IR encoders produce $\mathbf{F}_r, \mathbf{F}_t \in \mathbb{R}^{B \times C \times H \times W}$.
+
+During training (`self.training == True`), stochastic modality dropout with rate $p_m = 0.3$ samples independent batch-level indicators $d_r, d_t \sim \mathrm{Bernoulli}(p_m)$. If $d_r = d_t = 1$, one modality is restored uniformly at random so both streams are never dropped simultaneously. Dropped streams are replaced with broadcast **learnable modality tokens** $\mathbf{E}_r, \mathbf{E}_t \in \mathbb{R}^{1 \times C \times 1 \times 1}$ initialized from $\mathcal{N}(0, 0.3^2)$:
+
+```math
+\tilde{\mathbf{F}}_r = (1 - \tilde{d}_r)\mathbf{F}_r + \tilde{d}_r\,\mathrm{expand}(\mathbf{E}_r), \qquad
+\tilde{\mathbf{F}}_t = (1 - \tilde{d}_t)\mathbf{F}_t + \tilde{d}_t\,\mathrm{expand}(\mathbf{E}_t).
+```
+
+## 2. Single-Pass Dropout Deviation Proxy
+
+Rather than multi-sample MC-Dropout (`n_samples = 20`, removed to avoid $120$ extra forward passes per batch and leaf-view autograd conflicts), `estimate_uncertainty` computes a single `Dropout2d(p=0.2)` perturbation deviation per stream:
+
+```math
+u_m = \frac{1}{C H W} \sum_{c=1}^{C}\sum_{h=1}^{H}\sum_{w=1}^{W} \left| \tilde{\mathbf{F}}_{m,:,c,h,w} - \mathrm{Dropout2d}_{0.2}(\tilde{\mathbf{F}}_m)_{:,c,h,w} \right| \in \mathbb{R}^{B}_{\ge 0}, \qquad m \in \{r, t\}.
+```
+
+Each scalar uncertainty maps to a bounded confidence multiplier:
+
+```math
+c_m = \frac{1}{1 + u_m + \epsilon} \in (0, 1], \qquad \epsilon = 10^{-6}.
+```
+
+> **Eval-time note:** In `model.eval()`, `nn.Dropout2d` is an identity map, so $u_m = 0$ and $c_m = (1 + \epsilon)^{-1} \approx 1$. Thus $c_m$ acts as a training-time perturbation penalty rather than a test-time epistemic variance estimator.
+
+## 3. Illumination Estimation & Gated Spatial Fusion
+
+When `with_illum=True` and $\mathbf{I}_{\mathrm{rgb}}$ is provided, a global $1 \times 1$ estimator produces a scene brightness scalar $\ell \in (0, 1)^B$:
+
+```math
+\ell = \sigma\!\left(\mathbf{w}_\ell^\top \,\mathrm{GAP}(\mathbf{I}_{\mathrm{rgb}}) + b_\ell\right),
+```
+
+initialized with $b_\ell = -2.0$ ($\sigma(-2.0) \approx 0.119$) and $\mathbf{w}_\ell \sim \mathcal{N}(0, 0.01^2)$ to establish an IR-biased prior under darkness before training.
+
+Concatenated features $\mathbf{Z} = [\tilde{\mathbf{F}}_r \,\|\, \tilde{\mathbf{F}}_t] \in \mathbb{R}^{B \times 2C \times H \times W}$ pass through a zero-initialized two-layer $1 \times 1$ gating network (`Conv(2C -> C) -> Conv(C -> 2)`):
+
+```math
+\mathbf{A} = \mathrm{softmax}\!\left(\mathrm{GateConv}(\mathbf{Z}),\,\mathrm{dim}=1\right) \in [0, 1]^{B \times 2 \times H \times W}.
+```
+
+Modulating $\mathbf{A}$ by stream confidence and learnable illumination scaling parameter $\alpha_{\mathrm{scale}} \in \mathbb{R}$ (initialized at $0.5$):
+
+```math
+\tilde{g}_r = \mathbf{A}_{:,0:1} \odot c_r \odot \ell, \qquad
+\tilde{g}_t = \mathbf{A}_{:,1:2} \odot c_t \odot \left(1 - \ell \cdot \alpha_{\mathrm{scale}}\right),
+```
+
+```math
+g_r = \frac{\tilde{g}_r}{\tilde{g}_r + \tilde{g}_t + \epsilon}, \qquad
+g_t = \frac{\tilde{g}_t}{\tilde{g}_r + \tilde{g}_t + \epsilon}, \qquad
+\mathbf{F}_{\mathrm{fused}} = \mathcal{P}\!\left(g_r \odot \tilde{\mathbf{F}}_r + g_t \odot \tilde{\mathbf{F}}_t\right),
+```
+
+where $\mathcal{P}$ is `Conv(C -> c_2, k=1)` when $C \neq c_2$ (`P3`: $768 \to 384$) and `Identity` when $C = c_2$ (`P4, P5`: $768 \to 768$).
+
+## 4. Auxiliary Illumination-Aware Gate Supervision Loss
+
+`GatedDetectionLoss` augments the Ultralytics detection loss $\mathcal{L}_{\mathrm{det}} = \lambda_{\mathrm{box}}\mathcal{L}_{\mathrm{CIoU}} + \lambda_{\mathrm{cls}}\mathcal{L}_{\mathrm{BCE}} + \lambda_{\mathrm{dfl}}\mathcal{L}_{\mathrm{DFL}}$ with a spatial-mean MSE objective across the $L = 3$ fusion scales. Let $\bar{I}_b = \frac{1}{3 H_0 W_0}\sum_{c,h,w} (\mathbf{I}_{\mathrm{rgb}})_{b,c,h,w}$ be the batch RGB mean intensity:
+
+```math
+\hat{\tau}_r = \mathrm{clip}(\bar{I}, 0.05, 0.90), \qquad
+\hat{\tau}_t = \mathrm{clip}(1.0 - 0.5\bar{I}, 0.50, 1.00), \qquad
+\tau_m = \frac{\hat{\tau}_m}{\hat{\tau}_r + \hat{\tau}_t + \epsilon}.
+```
+
+Let $\bar{g}_{l,m} = \frac{1}{H_l W_l}\sum_{h,w} (g_{l,m})_{:,:,h,w} \in \mathbb{R}^{B \times 1}$ denote the spatial mean gate weight at scale $l$:
+
+```math
+\mathcal{L}_{\mathrm{gate}} = \sum_{l=1}^{L} \left( \left\| \bar{g}_{l,r} - \tau_r \right\|_2^2 + \left\| \bar{g}_{l,t} - \tau_t \right\|_2^2 \right), \qquad
+\mathcal{L}_{\mathrm{total}} = \mathcal{L}_{\mathrm{det}} + \lambda_{\mathrm{gate}}\,\mathcal{L}_{\mathrm{gate}}, \quad \lambda_{\mathrm{gate}} = 0.05.
+```
+
+## 5. Computational Complexity per Fusion Layer
+
+For a feature map of spatial size $H \times W$, per-stream channel width $C$, and output width $c_2$:
+- `GateConv` (`1x1` convolutions `2C -> C -> 2`): $\mathcal{O}\!\left(HW(2C^2 + 2C)\right)$ MACs.
+- Uncertainty & Illumination estimation: $\mathcal{O}(HW C + H_0 W_0)$ elementwise/pooling operations.
+- Optional projection $\mathcal{P}$ (`1x1` conv when $C \neq c_2$): $\mathcal{O}(HW C c_2)$ MACs.
+- **Spatial Overhead:** Linear $\mathcal{O}(HW C^2)$ in pixel count $HW$ — avoiding the quadratic $\mathcal{O}((HW)^2 C)$ memory and compute bottleneck of spatial cross-attention at `P3` ($80 \times 80 = 6{,}400$ tokens).

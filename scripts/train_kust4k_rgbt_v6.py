@@ -125,11 +125,11 @@ def main():
     epochs = 100
     batch_size = 4 # Keep small for stability
     
-    train_dataset = RGBTDataset("/home/student/Toan/data/KUST4K_RGBT/images/train", "/home/student/Toan/data/KUST4K_RGBT/labels/train", augment=True)
+    train_dataset = RGBTDataset(str(Path(__file__).resolve().parents[1] / "data/KUST4K_RGBT/images/train"), str(Path(__file__).resolve().parents[1] / "data/KUST4K_RGBT/labels/train"), augment=True)
     train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True, collate_fn=collate_fn, num_workers=4)
     
     from ultralytics import YOLO
-    model_path = "/home/student/Toan/models/yolo26x_rgbt_init.pt"
+    model_path = str(Path(__file__).resolve().parents[1] / "models/yolo26x_rgbt_init.pt")
     print(f"Loading {model_path}...", flush=True)
     model = YOLO(model_path)
     model.to(device)
@@ -180,7 +180,7 @@ def main():
         print(f"Epoch {epoch+1}/{epochs} | Loss: {loss:.4f}", flush=True)
         
         if (epoch+1)%10 == 0:
-             torch.save(model.model.state_dict(), f"/home/student/Toan/checkpoints/rgbt/epoch{epoch+1}_v6.pt")
+             torch.save(model.model.state_dict(), fstr(Path(__file__).resolve().parents[1] / "checkpoints/rgbt/epoch{epoch+1}_v6.pt"))
 
 if __name__ == '__main__':
     main()

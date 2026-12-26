@@ -26,7 +26,7 @@ import subprocess
 import sys
 
 WORK_DIR = "/kaggle/working"
-REPO_DIR = os.path.join(WORK_DIR, "tracking-weapon")
+REPO_DIR = os.path.join(WORK_DIR, "rgbt-track")
 DATASET_DIR = os.path.join(WORK_DIR, "datasets/vtmot_far")
 
 # Kaggle input paths (adjust dataset slugs to match YOUR upload names)
@@ -47,7 +47,7 @@ if not os.path.exists(REPO_DIR):
     print("\n📥 Cloning repository...")
     subprocess.run([
         "git", "clone", "--depth", "1",
-        "https://github.com/zok213/tracking-weapon.git",
+        "https://github.com/zok213/rgbt-track.git",
         REPO_DIR
     ], check=True)
     print("✅ Repository cloned.")

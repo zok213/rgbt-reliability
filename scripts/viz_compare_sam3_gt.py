@@ -17,7 +17,7 @@ from PIL import Image
 from tqdm import tqdm
 
 # Add SAM3
-sys.path.append("/home/student/Toan/sam3")
+sys.path.append(str(Path(__file__).resolve().parents[1] / "sam3"))
 try:
     from sam3.model_builder import build_sam3_image_model
     from sam3.model.sam3_image_processor import Sam3Processor
@@ -28,8 +28,8 @@ except ImportError:
 import torch
 
 # Constants
-VT_MOT_ROOT = Path("/home/student/Toan/data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT")
-OUTPUT_DIR = Path("/home/student/Toan/data/VT-MOT_SideBySide")
+VT_MOT_ROOT = (Path(__file__).resolve().parents[1] / "data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT")
+OUTPUT_DIR = (Path(__file__).resolve().parents[1] / "data/VT-MOT_SideBySide")
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 PROMPTS = ["person", "car", "truck", "bus", "motorcycle"]

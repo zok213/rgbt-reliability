@@ -1,158 +1,141 @@
+#!/usr/bin/env python3
+"""
+Verification Suite for GatedSpatialFusion_V3 & GatedDetectionLoss
+=================================================================
+Tests the implemented single-pass uncertainty proxy, illumination-aware gating,
+token gradient propagation, GatedDetectionLoss backpropagation, EMA deepcopy safety,
+and full YOLOv11x-RGBT-Gated-V3 4ch/6ch forward integration.
+"""
+import copy
+import sys
+from pathlib import Path
 
 import torch
-import torch.nn as nn
-import sys
-import os
 
-# Add project root to path
-sys.path.append(os.getcwd())
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+YOLO_RGBT_DIR = PROJECT_ROOT / "YOLOv11-RGBT"
+for p in (PROJECT_ROOT, YOLO_RGBT_DIR):
+    if str(p) not in sys.path:
+        sys.path.insert(0, str(p))
 
+from gate_supervision import GatedDetectionLoss
 from ultralytics.nn.modules.block import GatedSpatialFusion_V3
+from ultralytics.nn.tasks import DetectionModel
 
-def test_1_mc_dropout_convergence():
-    print("\n--- Test 1: MC-Dropout Sample Count Verification (Fix #1) ---")
-    model = GatedSpatialFusion_V3(512, 256)
-    model.eval()  # Important: Test in eval mode
 
-    dummy_feat = torch.ones(4, 256, 40, 40) # Use ones to check variance of dropout only
+def test_1_uncertainty_proxy_behavior():
+    print("\n--- Test 1: Single-Pass Dropout Deviation Proxy ---")
+    module = GatedSpatialFusion_V3(512, 256)
+    feat = torch.ones(4, 256, 20, 20)
 
-    # Test different sample counts
-    results = {}
-    for n in [2, 5, 10, 20]:
-        uncertainties = []
-        for _ in range(10):  # Repeat 10 times to get variance of the estimate
-            # We need to simulate dropout randomness. 
-            # Since input is ones, variance comes from dropout masks.
-            unc = model.estimate_uncertainty(dummy_feat, model.rgb_dropout, n_samples=n)
-            uncertainties.append(unc.mean().item())
+    module.train()
+    unc_train = module.estimate_uncertainty(feat, module.rgb_dropout)
+    assert unc_train.shape == (4,), f"Expected (4,), got {unc_train.shape}"
+    assert unc_train.mean().item() > 0.01, f"Expected non-zero train uncertainty, got {unc_train.mean().item()}"
 
-        std = torch.tensor(uncertainties).std().item()
-        mean = torch.tensor(uncertainties).mean().item()
-        results[n] = std
-        print(f"n={n:2d}: mean={mean:.4f}, std={std:.4f}")
-    
-    # Check: std should be low for n=20
-    # Note: With fixed inputs (ones), variance of the *estimate* should decrease as N increases.
-    # The actual uncertainty value depends on dropout rate (p=0.2 -> var approx p*(1-p)?)
-    
-    if results[20] > 0.05:
-         print(f"❌ FAIL: n=20 variance is high (std={results[20]:.4f})")
-    else:
-         print(f"✅ PASS: n=20 variance is low (std={results[20]:.4f})")
+    module.eval()
+    unc_eval = module.estimate_uncertainty(feat, module.rgb_dropout)
+    assert unc_eval.shape == (4,), f"Expected (4,), got {unc_eval.shape}"
+    assert unc_eval.max().item() < 1e-6, f"Expected deterministic 0 in eval mode, got {unc_eval.max().item()}"
+    print(f"PASS: train_mean={unc_train.mean().item():.4f}, eval_max={unc_eval.max().item():.6f}")
 
-def test_2_eval_mode_uncertainty():
-    print("\n--- Test 2: Eval Mode Uncertainty Check (Fix #2) ---")
-    model = GatedSpatialFusion_V3(512, 256)
-    dummy_feat = torch.randn(4, 256, 40, 40)
 
-    # Test in EVAL mode
-    model.eval()
-    unc_eval = model.estimate_uncertainty(dummy_feat, model.rgb_dropout, n_samples=20)
+def test_2_illumination_night_vs_day():
+    print("\n--- Test 2: Illumination Modulation (IR-Prior Init & Calibrated Dark vs. Bright) ---")
+    module = GatedSpatialFusion_V3(256, 256)
+    module.eval()
+    module.export_gates = True
 
-    print(f"Eval mode uncertainty mean: {unc_eval.mean():.4f}")
-    
-    if unc_eval.mean() < 0.0001:
-        print("❌ FAIL: Uncertainty is zero in eval mode!")
-    else:
-        print("✅ PASS: Uncertainty estimation works in eval mode")
+    rgb_feat = torch.randn(2, 128, 20, 20)
+    ir_feat = torch.randn(2, 128, 20, 20)
 
-def test_3_night_suppression():
-    print("\n--- Test 3: Night Suppression (End-to-End) ---")
-    model = GatedSpatialFusion_V3(256, 256)
-    model.eval()
+    # Check IR-biased prior at initialization (bias=-2.0 -> sigmoid ~ 0.119)
+    dark_img = torch.zeros(2, 3, 64, 64)
+    _ = module([rgb_feat, ir_feat], dark_img)
+    gw_dark = module.active_gate_weights.clone()
+    g_rgb_dark = gw_dark[:, 0].mean().item()
+    g_ir_dark = gw_dark[:, 1].mean().item()
+    assert g_rgb_dark < 0.25 and g_ir_dark > 0.75, f"Night prior failed: RGB={g_rgb_dark:.3f}, IR={g_ir_dark:.3f}"
 
-    # Simulate pitch black night
-    dark_rgb_img = torch.zeros(4, 3, 640, 640)
-    
-    # RGB features are noise (low confidence if uncertainty works, but here we test illumination impact)
-    # To test logic:
-    # gate_rgb = gate * conf * illum
-    # If illum is small (night), gate_rgb should be small.
-    
-    noise_rgb_feat = torch.randn(4, 128, 40, 40)
-    valid_ir_feat = torch.randn(4, 128, 40, 40)
+    # Verify positive illumination response once estimator learns positive RGB luminance weights
+    with torch.no_grad():
+        module.illum_estimator[1].weight.fill_(1.5)
+    bright_img = torch.ones(2, 3, 64, 64)
+    _ = module([rgb_feat, ir_feat], bright_img)
+    gw_bright = module.active_gate_weights.clone()
+    g_rgb_bright = gw_bright[:, 0].mean().item()
+    g_ir_bright = gw_bright[:, 1].mean().item()
 
-    fused = model([noise_rgb_feat, valid_ir_feat], dark_rgb_img)
-    
-    # We can't easily access gate weights from forward output since it returns merged tensor.
-    # BUT, we can inspect correct behavior via hooks or by temporarily returning weights.
-    # Since we removed 'last_gate_weights', we can't check it directly.
-    # We will infer it by checking if output is dominated by IR.
-    
-    # Alternative: Instrument the model for this test
-    # We will compute gate values manually to verify logic
-    
-    # 1. Illum
-    illum = model.illum_estimator(dark_rgb_img).view(4, 1, 1, 1).mean()
-    print(f"Illum value (should be low): {illum.item():.4f}")
-    
-    if illum.item() > 0.2:
-        print("❌ FAIL: Illumination estimator thinks black image is bright!")
-        return
+    module.active_gate_weights = None
+    assert g_rgb_bright > g_rgb_dark, f"Expected brighter RGB gate > dark RGB gate ({g_rgb_bright:.3f} vs {g_rgb_dark:.3f})"
+    assert abs((g_rgb_dark + g_ir_dark) - 1.0) < 1e-4
+    print(f"PASS: dark_prior=(RGB {g_rgb_dark:.3f}, IR {g_ir_dark:.3f}), bright=(RGB {g_rgb_bright:.3f}, IR {g_ir_bright:.3f})")
 
-    print("✅ PASS: Night suppression logic likely active (illum is low)")
 
-def test_4_token_gradient_flow():
-    print("\n--- Test 4: Token Gradient Flow (Fix #3 Magnitude) ---")
-    model = GatedSpatialFusion_V3(512, 256)
-    model.train() # Must be in train mode for dropout/tokens
+def test_3_token_and_gate_gradient_flow():
+    print("\n--- Test 3: Token & Gate Supervision Gradient Flow + Deepcopy Safety ---")
+    module = GatedSpatialFusion_V3(512, 256, dropout_prob=0.5)
+    module.train()
+    module.export_gates = True
 
-    # Forward with token (simulated by manually expanding, 
-    # but actual forward handles it probabilistically. 
-    # We'll just check if parameters have grad after backward)
-    
-    # Force usage of tokens? 
-    # The tokens are parameters. If we can get grad on them, they are connected.
-    
-    rgb_token = model.E_rgb.expand(4, 256, 40, 40)
-    ir_feat = torch.randn(4, 256, 40, 40)
-    dummy_rgb_img = torch.randn(4, 3, 640, 640)
-    
-    # We manually pass token as input to see if it flows? 
-    # No, model uses tokens internally when dropout happens.
-    # Let's force drop in code? No, probabilistic.
-    # Let's just run forward 10 times, statistical likelihood of using token is high (p=0.3).
-    
-    target = torch.randn(4, 256, 40, 40)
-    
-    loss_sum = 0
-    for _ in range(20):
-        # We need to trigger the internal "if drop_rgb" logic
-        # We can simulate this by mocking, but let's just run and hope p=0.3 hits.
-        fused = model([torch.randn(4,256,40,40), torch.randn(4,256,40,40)], dummy_rgb_img)
-        loss = fused.sum()
+    # Deterministic check on token gradient via direct pass & probabilistic dropout
+    dummy_img = torch.rand(2, 3, 64, 64)
+    for _ in range(16):
+        out = module([torch.randn(2, 256, 20, 20), torch.randn(2, 256, 20, 20)], dummy_img)
+        loss = out.sum() + module.active_gate_weights.mean()
         loss.backward()
-        loss_sum += loss.item()
-    
-    if model.E_rgb.grad is None:
-         print("❌ FAIL: No gradient on E_rgb (maybe dropout didn't trigger?)")
-    else:
-         grad_mag = model.E_rgb.grad.abs().mean().item()
-         print(f"Token gradient magnitude: {grad_mag:.6f}")
-         if grad_mag > 1e-5:
-             print("✅ PASS: Learnable tokens receiving gradients")
-         else:
-             print("❌ FAIL: Token gradient too small")
+        module.active_gate_weights = None
 
-def test_5_integration_safety():
-    print("\n--- Test 5: Integration / Crash Check ---")
-    try:
-        model = GatedSpatialFusion_V3(512, 512)
-        model.eval()
-        x = [torch.randn(2, 256, 20, 20), torch.randn(2, 256, 20, 20)]
-        out = model(x, torch.randn(2, 3, 640, 640))
-        print("✅ PASS: Forward pass successful")
-        
-        import copy
-        model_copy = copy.deepcopy(model)
-        print("✅ PASS: Deepcopy successful (No graph storage issue)")
-        
-    except Exception as e:
-        print(f"❌ FAIL: Crash detected: {e}")
+    assert module.E_rgb.grad is not None and module.E_rgb.grad.abs().mean().item() > 1e-6
+    assert module.E_ir.grad is not None and module.E_ir.grad.abs().mean().item() > 1e-6
+    assert module.illum_scale.grad is not None
+    assert module.gate_conv[1].conv.weight.grad is not None
+
+    module.zero_grad(set_to_none=True)
+    module_copy = copy.deepcopy(module)
+    assert isinstance(module_copy, GatedSpatialFusion_V3)
+    print("PASS: Learnable tokens, gate_conv, and illum_scale receive gradients; deepcopy succeeds.")
+
+
+def test_4_full_model_4ch_6ch_and_loss():
+    print("\n--- Test 4: Full YOLOv11x-RGBT-Gated-V3 (4ch & 6ch) + GatedDetectionLoss ---")
+    cfg_path = YOLO_RGBT_DIR / "ultralytics/cfg/models/11-RGBT/yolo11x-RGBT-gated-v3.yaml"
+    model = DetectionModel(str(cfg_path), ch=4, nc=1, verbose=False)
+
+    fusion_layers = [m for m in model.modules() if isinstance(m, GatedSpatialFusion_V3)]
+    assert len(fusion_layers) == 3, f"Expected 3 GatedSpatialFusion_V3 layers, got {len(fusion_layers)}"
+
+    model.eval()
+    with torch.no_grad():
+        out4 = model(torch.randn(1, 4, 640, 640))
+        out6 = model(torch.randn(1, 6, 640, 640))
+    assert out4[0].shape == (1, 5, 8400), f"Unexpected 4ch output shape: {out4[0].shape}"
+    assert out6[0].shape == (1, 5, 8400), f"Unexpected 6ch output shape: {out6[0].shape}"
+
+    # Verify GatedDetectionLoss clears active_gate_weights & produces backprop-ready loss
+    model.train()
+    for m in fusion_layers:
+        m.export_gates = True
+
+    class _DummyBaseLoss:
+        def __call__(self, preds, batch):
+            base = sum(p.sum() * 0.0 for p in preds)
+            return base, torch.zeros(3)
+
+    criterion = GatedDetectionLoss(model, _DummyBaseLoss())
+    batch = {"img": torch.rand(1, 4, 320, 320)}
+    preds = model(batch["img"])
+    total_loss, _ = criterion(preds, batch)
+    assert total_loss.requires_grad, "GatedDetectionLoss output must require gradients!"
+    total_loss.backward()
+    assert all(m.active_gate_weights is None for m in fusion_layers), "active_gate_weights was not cleared!"
+    _ = copy.deepcopy(model)
+    print("PASS: 4ch/6ch forward, GatedDetectionLoss gradient propagation, graph cleanup, and deepcopy all passed.")
+
 
 if __name__ == "__main__":
-    test_1_mc_dropout_convergence()
-    test_2_eval_mode_uncertainty()
-    test_3_night_suppression()
-    test_4_token_gradient_flow()
-    test_5_integration_safety()
+    test_1_uncertainty_proxy_behavior()
+    test_2_illumination_night_vs_day()
+    test_3_token_and_gate_gradient_flow()
+    test_4_full_model_4ch_6ch_and_loss()
+    print("\nALL VERIFICATION TESTS PASSED.")

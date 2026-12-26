@@ -17,13 +17,13 @@ def extract_frame(video_path, frame_idx, output_path):
 
 
 def main():
-    output_dir = Path("/home/student/Toan/results/alignment_comparison")
+    output_dir = (Path(__file__).resolve().parents[2] / "results/alignment_comparison")
     output_dir.mkdir(exist_ok=True)
     
     videos = [
-        ("/home/student/Toan/results/video_inference_v6_corrected/corrected_VID_EO_34_xoff-100.mp4", 
+        (str(Path(__file__).resolve().parents[2] / "results/video_inference_v6_corrected/corrected_VID_EO_34_xoff-100.mp4"), 
          output_dir / "v6_corrected_frame.jpg", 250),
-        ("/home/student/Toan/results/video_inference_v6_corrected/offset_tests/offset_+0.mp4",
+        (str(Path(__file__).resolve().parents[2] / "results/video_inference_v6_corrected/offset_tests/offset_+0.mp4"),
          output_dir / "v6_offset0_frame.jpg", 50),
     ]
     

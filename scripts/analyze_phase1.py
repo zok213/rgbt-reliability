@@ -7,9 +7,9 @@ from pathlib import Path
 
 def analyze_weights():
     # Paths
-    init_path = "/home/student/Toan/models/yolo26x_rgbt_init.pt"
-    trained_path = "/home/student/Toan/checkpoints/rgbt/epoch100_v6.pt" # Last
-    trained_path_90 = "/home/student/Toan/checkpoints/rgbt/epoch90_v6.pt" # Before spike
+    init_path = str(Path(__file__).resolve().parents[1] / "models/yolo26x_rgbt_init.pt")
+    trained_path = str(Path(__file__).resolve().parents[1] / "checkpoints/rgbt/epoch100_v6.pt") # Last
+    trained_path_90 = str(Path(__file__).resolve().parents[1] / "checkpoints/rgbt/epoch90_v6.pt") # Before spike
     
     print("="*60)
     print("PHASE 1 FORENSIC ANALYSIS")

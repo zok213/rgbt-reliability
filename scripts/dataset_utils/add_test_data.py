@@ -19,8 +19,8 @@ import configparser
 from concurrent.futures import ProcessPoolExecutor, as_completed
 
 # Define constants
-SOURCE_BASE = "/home/student/Toan/data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT/images/test"
-DEST_BASE = "/home/student/Toan/datasets/vtmot_far"
+SOURCE_BASE = str(Path(__file__).resolve().parents[2] / "data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT/images/test")
+DEST_BASE = str(Path(__file__).resolve().parents[2] / "datasets/vtmot_far")
 DEST_IMAGES_PATH = os.path.join(DEST_BASE, "images", "test")
 DEST_LABELS_PATH = os.path.join(DEST_BASE, "labels", "test")
 VALID_CLASS_IDS = [1, 2] # Pedestrian, Person on Vehicle

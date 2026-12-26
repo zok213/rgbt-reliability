@@ -3,7 +3,7 @@
 VT-MOT RGBT 2-Class Training (Human + Car)
 ==========================================
 DDP Multi-GPU Training for 2 classes.
-- Dataset: /home/student/Toan/data/VT-MOT_2cls_RGBT
+- Dataset: ./data/VT-MOT_2cls_RGBT
 - Format: .npy (4-channel)
 - Classes: Human(0), Car(1)
 """
@@ -130,7 +130,7 @@ def main():
     epochs = 50
     batch_size = 12
     # Data Loading with Split
-    data_root = Path("/home/student/Toan/data/VT-MOT_2cls_RGBT")
+    data_root = (Path(__file__).resolve().parents[1] / "data/VT-MOT_2cls_RGBT")
     all_images_dir = data_root / "images/test"
     all_labels_dir = data_root / "labels/test"
     
@@ -161,9 +161,9 @@ def main():
     # But we force the head to resize for 2 classes.
     
     # Load 8-class checkpoint to memory
-    ckpt_path = "/home/student/Toan/checkpoints/rgbt_vtmot_ddp/best.pt"
+    ckpt_path = str(Path(__file__).resolve().parents[1] / "checkpoints/rgbt_vtmot_ddp/best.pt")
     if not os.path.exists(ckpt_path):
-        ckpt_path = "/home/student/Toan/checkpoints/rgbt/epoch90_v6.pt"
+        ckpt_path = str(Path(__file__).resolve().parents[1] / "checkpoints/rgbt/epoch90_v6.pt")
     
     # Initialize YOLO with 'yolov8x.pt' or custom config to set architecture
     # We use a custom YAML to define nc=2 from start
@@ -173,7 +173,7 @@ def main():
              f.write("nc: 2\nnames: ['human', 'car']")
              
     # Initialize structure
-    model_wrapper = YOLO("/home/student/Toan/models/yolo26x_rgbt_init.pt") # Has 4ch structure
+    model_wrapper = YOLO(str(Path(__file__).resolve().parents[1] / "models/yolo26x_rgbt_init.pt")) # Has 4ch structure
     
     # Load Weights strict=False
     state_dict = torch.load(ckpt_path, map_location='cpu')
@@ -211,7 +211,7 @@ def main():
     optimizer = optim.AdamW(model.parameters(), lr=1e-4) # Lower LR for finetune
     loss_fn = v8DetectionLoss(model.module)
     
-    save_dir = Path("/home/student/Toan/checkpoints/vtmot_2cls_rgbt")
+    save_dir = (Path(__file__).resolve().parents[1] / "checkpoints/vtmot_2cls_rgbt")
     if rank == 0: save_dir.mkdir(parents=True, exist_ok=True)
     
     for epoch in range(epochs):

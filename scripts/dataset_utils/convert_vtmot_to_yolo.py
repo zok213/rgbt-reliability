@@ -5,8 +5,8 @@ from pathlib import Path
 import configparser
 
 def convert_vtmot_to_yolo():
-    data_root = Path("/home/student/Toan/data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT/images/test")
-    output_root = Path("/home/student/Toan/datasets/vtmot_rgbt")
+    data_root = (Path(__file__).resolve().parents[2] / "data/VT-MOT/data1/Datasets/Tracking/MOT/VTMOT/images/test")
+    output_root = (Path(__file__).resolve().parents[2] / "datasets/vtmot_rgbt")
     
     # Create directories
     for split in ['train', 'val']:
