@@ -11,19 +11,23 @@
 
 `rgbt-reliability` is an open, reproducible research codebase for **cross-modal RGB + Thermal Infrared (IR) object detection, self-supervised shift registration, and online tracking** under glare, smoke, sensor dropout, and weak cross-sensor alignment. It documents a rigorous 4-cycle progression from **`GatedSpatialFusion_V3`** (`YOLOv11-RGBT`) through **`V4`** (deterministic spatial aleatoric uncertainty + bounded residual flow) and **`V5`** (**Reliability-Gated Concatenation + Squeeze-Excitation**), paired with **`YOLO26-RGBT-V5`** (`end2end=True`, DFL-free `reg_max=1` with `nn.Softplus()`, `STALAssigner`, constant-sum `ProgE2EDetectLoss`, `MuSGD`), self-supervised **`L_align`** shift registration, and **`UncertaintyAwareRGBTTracker` (`V1/V2/V3`)**.
 
-Every number, equation, parameter count, latency figure, and failure mode in this repository is verified directly against source code and executed runs — **zero synthetic or fabricated metrics**.
+Every number, equation, parameter count, latency figure, and failure mode in this repository comes from source code and executed runs, with **no synthetic or fabricated metrics**. Most `mAP` values were scored with a faulty function and are too high; see the correction below.
 
 ## Headline Results at a Glance
 
 | Finding | Measured Result | Evidence |
 | :--- | :--- | :--- |
-| **Eval-Time Corruption Detection** | **`0.9933 ± 0.0050` AUROC** (`yolo26n-v5`, 3-seed `512px`, `Tesla T4`) vs `0.5000` (`Concat`) | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) |
+| **Eval-Time Corruption Detection** | **`0.9933 ± 0.0050` AUROC** (`yolo26n-v5`, 3-seed `512px`, `Tesla T4`); `Concat` has no uncertainty output, so it has no score to compare | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) |
 | **3-Seed `M3FD_RGBT` `512px` Stability** | `yolo11n-v5` `Drop-RGB`: **`0.4249 ± 0.0380`** (`+4.54 pp`, **`4.4×` lower std** than `Concat`); `Glare-Only (n=2)`: **`0.4526 ± 0.0117`** (`+2.39 pp`) | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) |
-| **Cosine `L_align` (`NIICU_RGBT`, `512px`)** | Four 3-seed runs of `w=5.0 cosine`: `Clean` `mAP@50` is lower than `Concat` in all `12` matched pairs (mean `−6.8 pp`), with no consistent gain under shift (`+2.3` / `−16.9` / `−6.3` / `−12.6` `pp`); corruption detection holds (`0.978–0.996` AUROC) | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) |
+| **Cosine `L_align` (`NIICU_RGBT`, `512px`)** | Four 3-seed runs of `w=5.0 cosine`, corrected `mAP@50`: `Clean` is lower than `Concat` in `11` of `12` matched pairs (mean `−7.3 pp`), with no consistent gain under shift (`+1.6` / `−17.3` / `−6.0` / `−13.7` `pp`). Flow error is `9.5–31.2 px`, worse than predicting no shift (`5.0 px`). Corruption detection holds (`0.978–0.996` AUROC) | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) |
 | **E2E Head-Gap Narrowing (`yolo26n-v5`)** | `M3FD 512px`: `20ep +0.0872` -> `30ep +0.0633` -> **`60ep +0.0258`** (`o2o = 0.4709`, `R = 0.6605`) | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) |
 | **Upstream Coarse Registration** | `CoarseRGBTRegistrar`: **`22.59 -> 1.16 px`** (`-94.9%`, `100% <=8px`), homography **`14.42 -> 2.03 px`** (`-86.0%`) | [rgbt_core/registration.py](rgbt_core/registration.py) |
 | **`512px` ONNX Quantization (`ORT 1.32`)** | `FP16-w`: **`8.40 MB` (`1.95×`)**, **`131.7 ms` (`1.42×` faster CPU)**, `mAP@50` **`0.4278`** (`+0.0001`); `INT8 QDQ`: **`4.85 MB` (`3.38×`)** | [tools/export_onnx.py](tools/export_onnx.py) |
 | **Tracking Under Glare/Smoke** | Crossing (20 seqs): `V2` best **`MOTA 0.6923`**, **`IDSW 341`**; Anti-UAV (5 real seqs): `V3` best **`MOTA 0.5588`** | [rgbt_core/tracker.py](rgbt_core/tracker.py) |
+
+> **Correction (2026-12-27): `mAP` values were too high.** `compute_ap()` in `tools/train.py` drew a straight line from the last detection to recall `1`. For each class this added about `(1 − recall) × precision / 2` to `AP@50` for objects that were never found: finding `1` of `70` objects scored `0.507`. The function now uses the COCO rule, where precision is `0` beyond the highest recall reached.
+>
+> Unless marked *corrected*, every `mAP` value in this README, its figures and [docs/BENCHMARKS.md](docs/BENCHMARKS.md) comes from the old function and has not been rescored. The difference between two models can change too, even in sign. Precision, recall, AUROC, flow error, latency, registration and tracking results are not affected.
 
 ## Table of Contents
 
@@ -38,12 +42,12 @@ Every number, equation, parameter count, latency figure, and failure mode in thi
 
 ## Motivation & Key Discoveries
 
-Standard dual-stream RGB-T detectors concatenate features naively (`Concat`), assuming exact pixel alignment and equal sensor reliability across the entire frame. Across four research cycles grounded in live experiments and [docs/RESEARCH_CRITIQUE_2026.md](docs/RESEARCH_CRITIQUE_2026.md), we identified and resolved four concrete failure modes:
+Standard dual-stream RGB-T detectors concatenate features naively (`Concat`), assuming exact pixel alignment and equal sensor reliability across the entire frame. Across four research cycles grounded in live experiments and [docs/RESEARCH_CRITIQUE_2026.md](docs/RESEARCH_CRITIQUE_2026.md), we identified four concrete failure modes. The first three have fixes; the fourth, shift alignment, is still open:
 
 1. **Eval-time uncertainty collapse (`V3`):** Single-pass `Dropout2d` deviation proxies collapse to `0.000000` in `model.eval()`. Replaced with deterministic spatial aleatoric log-variance heads active in both `train()` and `eval()` (`0.980–0.997` AUROC).
 2. **Destructive channel addition (`V3/V4`):** Element-wise addition (`2C -> C`) starves gradients and loses modality-specific channels. **`GatedSpatialFusion_V5`** uses unit-gain reliability-gated `Concat` + `Conv1x1` + Squeeze-Excitation (`SE`).
 3. **DFL-free box inversion & E2E head gap (`YOLO26-RGBT`):** Direct `reg_max=1` regression required `nn.Softplus()` and constant-sum `ProgE2EDetectLoss` (`w_o2m + w_o2o = 2.0`). Evaluating the same trained checkpoint through `one2many` vs `one2one` isolated the exact E2E head gap (`+0.0872` at 20ep -> `+0.0633` at 30ep).
-4. **Unsupervised flow divergence on tiny aerial UAV targets (`NIICU_RGBT`):** Decoupling `glare_only` vs `shift_only` proved a `6 px` IR shift (not glare) destroys `Concat` (`0.6866 -> 0.0713`), and unsupervised `flow_conv` diverges (`61.82 px` MAE). Self-supervised **`L_align`** cuts flow error by **`-74.1%`** and recovers **`3.75×` `Concat`** under shift. This ablation is single-seed at `320px`; the accuracy gain under shift was not reproduced at `512px` in four 3-seed runs ([Section 7C](docs/BENCHMARKS.md)).
+4. **Shift alignment on tiny aerial UAV targets (`NIICU_RGBT`), not solved:** In a single-seed `320px` ablation, an IR shift (`dx = 6`, `dy = 4` px), not glare, broke `Concat` (`0.6866 -> 0.0713`, old `mAP@50`), and unsupervised `flow_conv` diverged (`61.82 px` MAE). Self-supervised **`L_align`** lowered that error to `16.04 px`, but both values are worse than predicting no shift at all, which scores `5.0 px` on this test. `L_align` therefore does not align the two images yet. The earlier claim of `3.75×` `Concat` under shift used the old `mAP` and was not reproduced at `512px` in four 3-seed runs ([Section 7C](docs/BENCHMARKS.md)).
 
 ## Architecture Overview
 
@@ -93,6 +97,8 @@ Complete tables (including hardware profiling, scratch vs. pretrained progressio
 
 ### High-Resolution `512px` Pretrained Benchmarks (`Colab Tesla T4`, `yolo11n.pt`, `seed=42`)
 
+*Old `mAP` values, not yet rescored (see the correction above). The `0.5000` AUROC of `Concat` is a placeholder, because it has no uncertainty output.*
+
 | Dataset (Split, Res, Ep) | Model | Clean `mAP@50` | `mAP@50:95` | Recall | Corrupt+Shift `mAP@50` | Drop-RGB `mAP@50` | Eval AUROC |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | `M3FD_RGBT` (`400/120`, `512`, `30ep`) | `yolo11n-concat` | **`0.5713`** | **`0.3351`** | **`0.6480`** | **`0.3617`** (`63.3%`) | **`0.5625`** | `0.5000` |
@@ -106,9 +112,13 @@ Complete tables (including hardware profiling, scratch vs. pretrained progressio
 
 ![Cycle-5 Cosine L_align, 3-Seed 512px Reliability, Coarse Registration, and ONNX Quantization](assets/figures/cycle5_multiseed_quant_and_reg.png)
 
-### Cycle-4 `512px` T4 Scaling & Decoupled `L_align` Shift Recovery
+*Panels A, B and D show old `mAP` values. The `Drop-RGB` result of `0.78` in panel A did not replicate.*
 
-![Cycle-4 High-Resolution Tesla T4 Benchmarks and L_align Shift Recovery](assets/figures/cycle4_lalign_and_512px_t4.png)
+### Cycle-4 `512px` T4 Scaling & Decoupled `L_align` Shift Ablation
+
+![Cycle-4 High-Resolution Tesla T4 Benchmarks and L_align Shift Ablation](assets/figures/cycle4_lalign_and_512px_t4.png)
+
+*All `mAP` values here are old. In panel B, both flow errors (`61.8` and `16.0 px`) are worse than the `5.0 px` of predicting no shift, so the `-74.1%` in the figure is not a recovery.*
 
 ### Cycle-2 Robustness Ablation & Cycle-3 Real Video Tracking (`Anti-UAV-RGBT`)
 
@@ -189,7 +199,7 @@ python tools/visualize_gates.py --brightness 0.15 --output gate_viz.png
 ## Candid Limitations & Next Steps
 
 - **Full-dataset 100+ epoch training:** Cycle 5 verified **3-seed (`42, 43, 44`) `512px` `mean ± std`** intervals on `M3FD_RGBT (400/120)` and showed the `yolo26n-v5` `o2m -> o2o` gap narrows steadily (`+0.0872` at `20ep` -> `+0.0633` at `30ep` -> **`+0.0258` at `60ep`**). Cycle 6 added `--amp`, `--cache-ram`, `--workers`, and `--eval-interval` in `tools/train.py` for full `3,780/420` `100+` epoch training on dedicated multi-hour GPU runs.
-- **Cosine `L_align` has not shown an accuracy gain on `NIICU_RGBT`:** At `140/40`, `512px`, four 3-seed runs of `w=5.0 cosine` give lower `Clean` `mAP@50` than `Concat` in all `12` matched pairs (mean `−6.8 pp`), and `Shift-Only` changes of `+2.3` / `−16.9` / `−6.3` / `−12.6` `pp`. The earlier single-seed `Drop-RGB 0.7760` (`2.05×` `Concat`) did not replicate, and `yolo11n-v5` scored `0.0000` without RGB in `5` of `12` trainings. Repeating the same seed can move `mAP@50` by more than `0.10` on `40` validation images, so the next step is the full `485`-image validation split with deterministic training.
+- **Cosine `L_align` has not shown an accuracy gain on `NIICU_RGBT`:** At `140/40`, `512px`, four 3-seed runs of `w=5.0 cosine` give lower corrected `Clean` `mAP@50` than `Concat` in `11` of `12` matched pairs (mean `−7.3 pp`), and `Shift-Only` changes of `+1.6` / `−17.3` / `−6.0` / `−13.7` `pp`. Without RGB, `yolo11n-v5` averages `0.05` against `0.29` for `Concat`, and scored `0.0000` in `5` of `12` trainings, so the earlier single-seed `Drop-RGB 0.7760` (`2.05×` `Concat`) did not replicate. These corrected values were recomputed from the saved precision and recall, which works here because the dataset has one class; on run B they agree with the fixed function to within `0.01`. Repeating the same seed can move `mAP@50` by more than `0.10` on `40` validation images, so the next step is the full `485`-image validation split with deterministic training.
 - **Coarse registration noise gate (hardened in `323cd7f`):** `CoarseRGBTRegistrar` (`min_ncc_after = 0.08`) cuts large translation/FoV/homography corner RMSE by `70.3%–94.9%` with **`100.0%` identity fallback** on corrupted/noise IR across all three benchmarks (`M3FD affine`, `M3FD homography`, `NIICU affine`).
 - **Hardware-in-the-loop TensorRT SDK:** Single-file `opset=17` (`dynamo=False`) ONNX export plus `FP16-weight` (`1.95×` smaller, `1.42×` faster CPU, zero mAP drop) and static `INT8 QDQ` (`3.38×` smaller) are now verified on `PyTorch 2.5.1` (`320px`) and `PyTorch 2.14.1+cu130` (`512px`). Native `trtexec` / Jetson Orin TensorRT engine profiling remains planned hardware work.
 

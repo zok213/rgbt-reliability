@@ -3,6 +3,12 @@
 **Date:** December 2026  
 **Scope:** Critical technical audit of `rgbt-reliability` (formerly `rgbt-track`: `GatedSpatialFusion_V3` on `YOLOv11-RGBT`) against the December 2026 RGB-T detection/tracking and `Ultralytics YOLO26` literature, documenting the implemented **V4 + `yolo26-RGBT-v4`** upgrade and remaining requirements for peer-reviewed publication.
 
+> **Correction (2026-12-27).** This document records each research cycle as it was written. Three points in it were wrong:
+>
+> - **The `mAP` values in Sections 7 to 10 are too high.** The old `compute_ap()` gave credit for objects that were never found. These values, and the percentages and gaps built from them, have not been rescored, and a difference between two models can change even in sign. See the note at the top of [BENCHMARKS.md](BENCHMARKS.md).
+> - **`L_align` did not recover the shift.** Its flow error of `16.04 px` is worse than the `5.0 px` of predicting no shift (Section 10B).
+> - **The `0.5000` AUROC of `Concat` is a placeholder.** `Concat` has no uncertainty output, so it is not a baseline to compare against.
+
 ---
 
 ## 1. Honest Expert Verdict: Is `rgbt-track` Good or Bad Right Now?
@@ -12,7 +18,7 @@
 | **Core Intuition (Reliability-Weighted Fusion)** | **Good.** Adaptive RGB/IR gating with modality dropout addresses the real failure mode of naive concatenation in smoke/night scenes. | **Strong.** Aligns directly with 2025–2026 *"seek/align-and-measure-reliability-before-fusion"* consensus. |
 | **Uncertainty Estimation (`V3` flaw)** | **Weak / Broken at inference.** Single-pass `Dropout2d(0.2)` deviation collapses to `0.000000` in `model.eval()`, so confidence is constant `1.0` at test time. | **Fixed.** Deterministic spatial aleatoric log-variance heads (`unc_rgb`, `unc_ir`) emit active `(B, 1, H, W)` variance maps in both `train()` and `eval()`. |
 | **Spatial Illumination (`V3` flaw)** | **Weak.** `AdaptiveAvgPool2d(1)` collapses the entire frame into one global scalar, failing when headlights/glare and dark/smoke regions co-occur. | **Fixed.** Dense spatial `[luminance, local_contrast]` map `(B, 1, H, W)` modulates RGB/IR gates per pixel. |
-| **Misalignment Handling (`V3` flaw)** | **Absent.** Assumes strict pixel alignment; fails on real dual-sensor UAV feeds with parallax, aspect-ratio, and temporal skew. | **Addressed at feature level.** Zero-init bounded residual flow (`grid_sample`) gated by cross-spectral correspondence reliability (`cos_sim + L1_diff`). |
+| **Misalignment Handling (`V3` flaw)** | **Absent.** Assumes strict pixel alignment; fails on real dual-sensor UAV feeds with parallax, aspect-ratio, and temporal skew. | **Attempted at feature level, not solved.** Zero-init bounded residual flow (`grid_sample`) gated by cross-spectral correspondence reliability (`cos_sim + L1_diff`). In the `V5` tests the predicted shift was worse than predicting no shift (Section 10B). |
 | **Detector Backbone & Head** | **Dated (`YOLOv11`, `DFL`, `NMS`).** Inherits DFL quantization overhead and NMS latency/suppression drops. | **Modernized (`YOLO26`-aligned).** Dual-head `end2end=True` (`one2many` + NMS-free `one2one`), DFL-free (`reg_max=1`), `STALAssigner`, `ProgE2EDetectLoss`, `MuSGD`. |
 | **False-Color Thermal Channels** | **Information loss.** `SilenceChannel(3, 4)` drops 2 of 3 channels on 6-channel false-color thermal inputs. | **Fixed option.** `yolo26-RGBT-v4-6c.yaml` uses `SilenceChannel(3, 6)` to preserve all 3 thermal channels. |
 | **Tracking Pipeline** | **Unintegrated.** Detector scripts only; no uncertainty-aware tracker. | **Added.** `rgbt_core/tracker.py` (`UncertaintyAwareRGBTTracker`) scales Kalman `R` and attenuates appearance EMA under uncertainty spikes. |
@@ -158,7 +164,7 @@ Uncertainty-gated Kalman `R` + exponential EMA prototype protection raised **`ID
 
 ---
 
-## 8. Cycle 2 Breakthrough: `GatedSpatialFusion_V5` (`Reliability-Gated Concat + SE`) & Tracker `V2`
+## 8. Cycle 2: `GatedSpatialFusion_V5` (`Reliability-Gated Concat + SE`) & Tracker `V2`
 
 ### Hypothesis & Debate
 Cycle 1 revealed that `V3`/`V4` collapsed `2C → C` via element-wise addition (`w_rgb * F_rgb + w_ir * F_ir`), losing modality-specific channels and hurting cold-start precision vs. `Concat`. **Hypothesis:** Preserve full uncollided `2C` channels via unit-gain reliability modulation (`rgb_mod = F_rgb * 2 w_rgb * c_rgb`, `ir_mod = F_ir_eff * 2 w_ir * c_ir`), concatenate, project with Kaiming `Conv1x1`, and recalibrate with a lightweight Squeeze-Excitation (`SE`) gate.
@@ -173,8 +179,10 @@ Cycle 1 revealed that `V3`/`V4` collapsed `2C → C` via element-wise addition (
 | `yolo26n-v4` (E2E) | `4,361,324` | `0.0633` | `0.0189` | `0.3611` | `0.0230` | `0.0546` | **`0.9933`** |
 | **`yolo26n-v5` (E2E)** | `4,564,452` | `0.0797` | `0.0253` | **`0.3789`** | `0.0415` | `0.0627` | **`0.9809`** |
 
-- **`yolo11n-v5` vs `yolo11n-concat`:** **`+69.0%` Corrupt+Shift `mAP@50`**, **`+28.2%` Drop-RGB `mAP@50`**, **`0.9708` AUROC** (vs `0.5000`), and **`+81.6%` clean `mAP@50` vs `V3`**.
-- **`yolo26n-v5` vs `yolo26n-v4`:** **`+25.9%` clean**, **`+80.4%` Corrupt+Shift**, **`+14.8%` Drop-RGB**, and highest overall Recall (`0.3789`).
+*The `mAP` percentages below divide old values from a single seed, so they do not establish a gain.*
+
+- **`yolo11n-v5` vs `yolo11n-concat`:** `+69.0%` Corrupt+Shift `mAP@50`, `+28.2%` Drop-RGB `mAP@50`, **`0.9708` AUROC**, and `+81.6%` clean `mAP@50` vs `V3`.
+- **`yolo26n-v5` vs `yolo26n-v4`:** `+25.9%` clean, `+80.4%` Corrupt+Shift, `+14.8%` Drop-RGB, and highest overall Recall (`0.3789`).
 
 ### Tracker `V2` (Uncertainty-Attenuated Matching Cost)
 | Tracker | `MOTA` | `IDF1` | `IDSW` | `FP` | `FN` |
@@ -193,13 +201,13 @@ Adding `eff_w = app_weight * exp(-unc_match_beta * unc)` swept **best `MOTA` (`0
 
 ### A. Pretrained `M3FD_RGBT` Parity Benchmark (`240/80`, `320×320`, `20` epochs, `yolo11n.pt`, `dropout_warmup 0.0 -> 0.15`, `MX550`)
 - **`load_pretrained_dual_stream`:** Copies COCO RGB backbone weights into both streams and initializes 1-channel IR stem kernels via `src.mean(dim=1, keepdim=True)`.
-- **`clean_o2m` Head-Gap Proof:** On the exact same trained `yolo26n-v5` checkpoint, auxiliary `one2many` reaches **`mAP@50 = 0.2938` (`mAP@50:95 = 0.1564`)** vs. NMS-free `one2one` **`0.2066` (`0.0919`)** — isolating a **`+0.0872`** under-trained E2E head gap rather than a fusion bottleneck.
-- **`yolo11n-v5` vs `yolo11n-concat`:** Matches Recall (`0.4710` vs `0.4725`), outperforms on `Corrupt+Shift mAP@50:95` (`0.0955` vs `0.0865`, **`+10.4%`**), keeps **`95.8%`** Drop-RGB retention (vs `82.2%`), and reaches **`0.9804` Corruption AUROC** (vs `0.5000`). At epoch 10 `V5` led Clean `mAP@50` (`0.2232` vs `0.2025`), before plateauing when dropout warmup reached `0.15`.
+- **`clean_o2m` Head-Gap Check (old `mAP`):** On the exact same trained `yolo26n-v5` checkpoint, auxiliary `one2many` reaches **`mAP@50 = 0.2938` (`mAP@50:95 = 0.1564`)** vs. NMS-free `one2one` **`0.2066` (`0.0919`)** — a gap of `+0.0872`, which points to an under-trained E2E head rather than a fusion bottleneck. The size of this gap can change after rescoring.
+- **`yolo11n-v5` vs `yolo11n-concat`:** Matches Recall (`0.4710` vs `0.4725`), outperforms on `Corrupt+Shift mAP@50:95` (`0.0955` vs `0.0865`, **`+10.4%`**), keeps **`95.8%`** Drop-RGB retention (vs `82.2%`), and reaches **`0.9804` Corruption AUROC**. At epoch 10 `V5` led Clean `mAP@50` (`0.2232` vs `0.2025`), before plateauing when dropout warmup reached `0.15`.
 
 ### B. Cross-Dataset Aerial UAV Discovery (`Frencis/NIICU_RGBT`, `100/40`, `nc=1`, `320×320`, `15` epochs, `yolo11n.pt`)
 - `yolo11n-concat`: Clean `0.7094` (`mAP@50:95 = 0.2627`), Drop-RGB `0.6859`, Corrupt+Shift `0.0070` (`AUROC = 0.5000`).
 - `yolo11n-v5`: Clean `0.6779` (`mAP@50:95 = 0.2423`, faster convergence `ep 7: 0.5571` vs Concat `0.0000`), Drop-RGB `0.5834`, Corrupt+Shift `0.0059`, **`AUROC = 0.9827`**.
-- **Cycle-4 Motivation:** On tiny aerial targets (`~8–14 px` wide at `320×320`), an unsupervised `6 px` IR shift destroys IoU overlap (`-99%` collapse on *both* `Concat` and `V5`) even when `V5` detects RGB corruption with `0.9827` AUROC. Cycle 4 will add explicit self-supervised cross-modal registration loss (`L_align`) supervising `flow_conv` on synthetic shifts.
+- **Cycle-4 Motivation (old `mAP`):** On tiny aerial targets (`~8–14 px` wide at `320×320`), an unsupervised `6 px` IR shift destroys IoU overlap (`-99%` collapse on *both* `Concat` and `V5`) even when `V5` detects RGB corruption with `0.9827` AUROC. Cycle 4 will add explicit self-supervised cross-modal registration loss (`L_align`) supervising `flow_conv` on synthetic shifts.
 
 ### C. Real Paired Drone Video Tracking (`CornBac0n/Anti-UAV-RGBT`, `5` sequences, `927` annotated frames, `glare_distractor`)
 - **Tracker `V3` (Modality-Decoupled Bayesian Precision):** Separates `rgb_emb`/`ir_emb` and `u_rgb`/`u_ir` for both matching cost and EMA prototype updates, with harmonic parallel-sensor Kalman uncertainty `u_joint = (u_rgb * u_ir) / (u_rgb + u_ir + 1e-6)`.
@@ -211,7 +219,7 @@ Adding `eff_w = app_weight * exp(-unc_match_beta * unc)` swept **best `MOTA` (`0
 
 ---
 
-## 10. Cycle 4: High-Resolution `512px` Tesla T4 Benchmarks & Self-Supervised `L_align` Shift Recovery
+## 10. Cycle 4: High-Resolution `512px` Tesla T4 Benchmarks & Self-Supervised `L_align` Shift Ablation
 
 ### A. Colab `Tesla T4` (`15360 MiB`) `512px` Pretrained Benchmarks (`yolo11n.pt`, `dropout_warmup 0.0 -> 0.15`, `seed=42`)
 
@@ -233,15 +241,18 @@ Adding `eff_w = app_weight * exp(-unc_match_beta * unc)` swept **best `MOTA` (`0
 | `yolo11n-concat` (`104.2s`) | `3,795,091` | **`0.9492`** | **`0.4701`** | **`0.9286`** | `0.8839` | `0.3502` | `0.0522` | `0.5000` |
 | **`yolo11n-v5` (`127.4s`)** | `4,333,667` | `0.9187` | `0.4371` | **`0.9286`** | **`0.9047`** (`+2.08 pp`) | **`0.4291`** (**`+22.5%`**) | `0.0272` | **`0.9826`** |
 
-### B. Controlled Decoupled `L_align` Shift-Recovery Ablation (`NIICU_RGBT`, `100/40`, `320×320`, `15ep`, `--shift-range 8`, `MX550`)
+*Old `mAP`, single seed. The `Drop-RGB` advantage of `yolo11n-v5` was not seen in the later 3-seed runs with `L_align` ([BENCHMARKS.md](BENCHMARKS.md), Section 7C).*
+
+### B. Controlled Decoupled `L_align` Shift Ablation (`NIICU_RGBT`, `100/40`, `320×320`, `15ep`, `--shift-range 8`, `MX550`)
 
 | Model | Clean `mAP@50` | `Glare-Only` `mAP@50` | `Shift-Only` `mAP@50` | `Corrupt+Shift` `mAP@50` | `Drop-RGB` `mAP@50` | Flow MAE (`px`) | Eval AUROC |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | `yolo11n-concat` (`shift-8`) | **`0.6866`** | **`0.6647`** | `0.0713` (`-89.6%`) | `0.0539` | **`0.5610`** | — | `0.5000` |
-| `yolo11n-v5` (`no-align`) | `0.5071` *(R=0.014)* | `0.0000` | `0.0000` | `0.0000` | `0.1064` | **`61.82 px`** *(diverged)* | `0.9823` |
-| **`yolo11n-v5` (`+L_align=5.0`)** | `0.2967` *(R=0.357)* | `0.2697` (`90.9%`) | **`0.2677` (`3.75×`)** | **`0.1756` (`3.26×`)** | `0.1059` | **`16.04 px` (`-74.1%`)** | **`0.9768`** |
+| `yolo11n-v5` (`no-align`) | `0.5071` *(R=0.014; corrected `0.0198`)* | `0.0000` | `0.0000` | `0.0000` | `0.1064` | **`61.82 px`** *(diverged)* | `0.9823` |
+| **`yolo11n-v5` (`+L_align=5.0`)** | `0.2967` *(R=0.357)* | `0.2697` | **`0.2677`** | **`0.1756`** | `0.1059` | `16.04 px` | **`0.9768`** |
+| *Predict no shift (reference)* | — | — | — | — | — | **`5.00 px`** | — |
 
-- **Root-Cause Proof:** Decoupling `glare_only` vs `shift_only` proved the UAV collapse is driven by **spatial shift** (`Concat`: `0.6866 → 0.6647` glare vs `0.0713` shift), and unsupervised `flow_conv` diverges wildly (`61.82 px` MAE).
-- **Self-Supervised Recovery:** Adding `L_align` (`align_loss_weight=5.0`) cuts flow error by **`-74.1%` (`61.82 → 16.04 px`)**, raises `Shift-Only mAP@50` to **`0.2677`** (**`3.75×` Concat, `90.2%` Clean retention**), and raises `Corrupt+Shift` to **`0.1756`** (**`3.26×` Concat**) while keeping **`0.9768` AUROC**.
-- **Honest Tradeoff:** Strong constant `L_align=5.0` during a short 15-epoch budget lowered `Clean` (`0.2967` vs `0.6866`) and `Drop-RGB` (`0.1059`). Cosine-decayed `L_align` + longer `512px` multi-seed training remain priority next steps.
+- **Root Cause:** Decoupling `glare_only` vs `shift_only` indicates that the UAV collapse is driven by **spatial shift** (`Concat`: `0.6866 → 0.6647` glare vs `0.0713` shift, old `mAP`), and unsupervised `flow_conv` diverges (`61.82 px` MAE).
+- **No Shift Recovery Yet:** Adding `L_align` (`align_loss_weight=5.0`) lowers flow error from `61.82` to `16.04 px`, but the test shift is `dx = 6`, `dy = 4` px, so predicting no shift at all scores `5.0 px`. The earlier claims of a `-74.1%` recovery and of `3.75×` and `3.26×` `Concat` under shift are withdrawn: they rest on a diverged baseline and on old `mAP` from one seed. Corruption detection stays at **`0.9768` AUROC**.
+- **Honest Tradeoff:** Strong constant `L_align=5.0` during a short 15-epoch budget lowered `Clean` (`0.2967` vs `0.6866`) and `Drop-RGB` (`0.1059`). The `512px` 3-seed runs with cosine-decayed `L_align` are now done and show no accuracy gain over `Concat` ([BENCHMARKS.md](BENCHMARKS.md), Section 7C).
 - **ONNX Export Portability Note:** PyTorch 2.5 legacy `opset=17` export (`16.35 MB`, sorted-score diff `8.10e-8`, `3.69×` speedup) remains the verified exact-parity export path; PyTorch 2.x's newer default dynamo `opset=18` exporter emits external-weight splits requiring separate parity validation.

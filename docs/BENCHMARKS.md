@@ -1,6 +1,12 @@
 # Empirical Benchmark & Evidence Ledger
 
-All metrics below come directly from executed scripts and logged runs — **zero synthetic or extrapolated numbers**. Exact dataset split sizes, resolutions, epoch budgets, seeds, and hardware are stated for every table.
+All metrics below come from executed scripts and logged runs. The only recomputed values are those marked *corrected*. Exact dataset split sizes, resolutions, epoch budgets, seeds, and hardware are stated for every table.
+
+> **Correction (2026-12-27): `mAP` values were too high.** `compute_ap()` in `tools/train.py` drew a straight line from the last detection to recall `1`. For each class this added about `(1 − recall) × precision / 2` to `AP@50` for objects that were never found. The function now uses the COCO rule, where precision is `0` beyond the highest recall reached.
+>
+> - **Old values:** unless marked *corrected*, every `mAP@50` and `mAP@50:95` below, and every ratio or gap built from them, comes from the old function and has not been rescored. A difference between two models can change too, even in sign.
+> - **Not affected:** precision, recall, AUROC, flow error, latency, registration and tracking results.
+> - **AUROC of `Concat`:** `Concat` has no uncertainty output, so its `0.5000` is a placeholder and not a measured score.
 
 ---
 
@@ -76,15 +82,22 @@ Zero-init `model.eval()` test on a composite half-night (left) / half-day (right
 | `yolo11n-concat` | `104.2` | **`0.9492`** | **`0.4701`** | **`0.9286`** | `0.8839` | `0.3502` | `0.0522` | `0.5000` |
 | **`yolo11n-v5`** | `127.4` | `0.9187` | `0.4371` | **`0.9286`** | **`0.9047`** (`+2.08 pp`) | **`0.4291`** (**`+22.5%`**) | `0.0272` | **`0.9826`** |
 
-### B. Controlled Decoupled `L_align` Shift-Recovery Ablation (`100/40`, `320×320`, `15ep`, `--shift-range 8`, `seed=42`, `MX550`)
+*Old `mAP`, single seed. The `Drop-RGB` advantage of `yolo11n-v5` was not seen in the later 3-seed runs with `L_align`, where it was lower than `Concat` in all `12` pairs (Section 7C).*
+
+### B. Controlled Decoupled `L_align` Shift Ablation (`100/40`, `320×320`, `15ep`, `--shift-range 8`, `seed=42`, `MX550`)
 
 | Model | Clean `mAP@50` | `Glare-Only` | **`Shift-Only` (`6px` IR roll)** | **`Corrupt+Shift`** | `Drop-RGB` | **Flow MAE (`px`)** | Eval AUROC |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | `yolo11n-concat` (`shift-8`) | **`0.6866`** | **`0.6647`** | `0.0713` (`-89.6%`) | `0.0539` | **`0.5610`** | — | `0.5000` |
-| `yolo11n-v5` (`no-align`) | `0.5071` *(R=0.014)* | `0.0000` | `0.0000` | `0.0000` | `0.1064` | `61.82 px` *(diverged)* | `0.9823` |
-| **`yolo11n-v5` (`+ L_align = 5.0`)** | `0.2967` *(R=0.357)* | `0.2697` (`90.9%`) | **`0.2677` (`3.75×`, `90.2%` ret.)** | **`0.1756` (`3.26×`)** | `0.1059` | **`16.04 px` (`-74.1%`)** | **`0.9768`** |
+| `yolo11n-v5` (`no-align`) | `0.5071` *(R=0.014; corrected `0.0198`)* | `0.0000` | `0.0000` | `0.0000` | `0.1064` | `61.82 px` *(diverged)* | `0.9823` |
+| **`yolo11n-v5` (`+ L_align = 5.0`)** | `0.2967` *(R=0.357)* | `0.2697` | **`0.2677`** | **`0.1756`** | `0.1059` | `16.04 px` | **`0.9768`** |
+| *Predict no shift (reference)* | — | — | — | — | — | **`5.00 px`** | — |
 
-*Single seed at `320px` and `15` epochs. The `Shift-Only` and `Corrupt+Shift` advantage over `Concat` was not reproduced at `512px` in four 3-seed runs; see Section 7C.*
+*Old `mAP`, single seed at `320px` and `15` epochs. The `Shift-Only` and `Corrupt+Shift` advantage over `Concat` was not reproduced at `512px` in four 3-seed runs; see Section 7C.*
+
+- **`L_align` does not align the images yet.** The test shift is `dx = 6`, `dy = 4` px, so predicting no shift at all gives a flow MAE of `5.0 px`. `L_align` lowered the error from `61.82` to `16.04 px`, which is still worse than that reference. The earlier description of this change as a `-74.1%` recovery is withdrawn.
+- **The `0.5071` for `no-align` came from the scoring error.** It is exactly what the old function returns when `1` of `70` objects is found with no false positive. The fixed function gives `0.0198`.
+- **The ratios to `Concat` under shift (`3.75×`, `3.26×`) are withdrawn.** They divide two old `mAP` values from one seed.
 
 ---
 
@@ -133,7 +146,7 @@ All Cycle-5 runs use commit `739b778` (with `M3FD` `seed=42` from identical hype
 | `yolo26n-v5` (`o2o`) | `0.4162 ± 0.0087` | `0.2293 ± 0.0106` | `0.6132 ± 0.0293` | `0.3767 ± 0.0107` | `0.2594 ± 0.0367` | `0.3671 ± 0.0333` | **`0.9933 ± 0.0050`** |
 | `yolo26n-v5` (`o2m` aux) | `0.4599 ± 0.0355` | — | — | — | — | — | — |
 
-*\*`Glare-Only` and `Shift-Only` decoupled evaluation modes were evaluated on seeds `43` and `44` (`n=2`).*
+*Old `mAP`. \*`Glare-Only` and `Shift-Only` decoupled evaluation modes were evaluated on seeds `43` and `44` (`n=2`).*
 
 ### B. `yolo26n-v5` Longer-Horizon `o2m -> o2o` Head-Gap Trajectory (`M3FD_RGBT`, `seed=42`, `Tesla T4`)
 
@@ -143,36 +156,42 @@ All Cycle-5 runs use commit `739b778` (with `M3FD` `seed=42` from identical hype
 | `30` *(C4)* | `512` | `0.4735` | `0.4102` | **`+0.0633`** | `0.2369` | `0.5818` | — | `0.2209` | `0.3745` | **`0.9968`** |
 | **`60` *(C5)*** | `512` | **`0.4967`** | **`0.4709`** | **`+0.0258` (`-59.2%`)** | **`0.2798`** | **`0.6605`** | **`0.4532`** | **`0.3027`** | **`0.4201`** | **`0.9854`** |
 
+*Old `mAP`. The two heads differ in recall, so the size of the head gap can change after rescoring.*
+
 ### C. `NIICU_RGBT` Cosine `L_align` (`140/40`, `512×512`, `20ep`, `--shift-range 8`, `Tesla T4`)
 
-| Setting | Seeds | Clean `mAP@50` | `Glare-Only` | `Shift-Only` | `Corrupt+Shift` | `Drop-RGB` | Eval AUROC |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `yolo11n-concat` *(C5)* | `3` (`42–44`) | `0.8946 ± 0.0086` | `0.7489 ± 0.0110` | `0.6987 ± 0.0284` | `0.4773 ± 0.0206` | `0.3876 ± 0.1384` | `0.5000 ± 0.0000` |
-| `yolo11n-v5` (`cosine w=2.0`, *C5*) | `3` (`42–44`) | `0.8709 ± 0.0376` | `0.7599 ± 0.0422` | `0.5310 ± 0.3140` | `0.3312 ± 0.1811` | `0.2293 ± 0.3972` | `0.9916 ± 0.0107` |
-| `yolo11n-concat` *(C6, run A)* | `3` (`42–44`) | `0.9282 ± 0.0200` | `0.7812 ± 0.0605` | `0.6597 ± 0.0989` | `0.4243 ± 0.0622` | `0.4991 ± 0.0292` | `0.5000 ± 0.0000` |
-| `yolo11n-v5` (`cosine w=5.0`, *C6, run A*) | `3` (`42–44`) | `0.8622 ± 0.0589` | `0.7761 ± 0.0891` | `0.6828 ± 0.1136` | `0.4302 ± 0.1043` | `0.2589 ± 0.2700` | `0.9956 ± 0.0025` |
-| `yolo11n-concat` *(C6, run B)* | `3` (`42–44`) | `0.9218 ± 0.0272` | `0.7748 ± 0.0460` | `0.7802 ± 0.0818` | `0.4867 ± 0.1017` | `0.4307 ± 0.0889` | `0.5000 ± 0.0000` |
-| `yolo11n-v5` (`cosine w=5.0`, *C6, run B*) | `3` (`42–44`) | `0.8660 ± 0.0126` | `0.7733 ± 0.0403` | `0.6112 ± 0.1635` | `0.3525 ± 0.1041` | `0.4440 ± 0.0953` | `0.9868 ± 0.0040` |
-| `yolo11n-concat` *(C6, run C)* | `3` (`42–44`) | `0.9139 ± 0.0233` | `0.7607 ± 0.0561` | `0.7102 ± 0.0835` | `0.4250 ± 0.0766` | `0.4143 ± 0.0689` | `0.5000 ± 0.0000` |
-| `yolo11n-v5` (`cosine w=5.0`, *C6, run C*) | `3` (`42–44`) | `0.8657 ± 0.0726` | `0.7004 ± 0.1055` | `0.6468 ± 0.1311` | `0.4084 ± 0.0598` | `0.1690 ± 0.2928` | `0.9959 ± 0.0035` |
-| `yolo11n-concat` *(C6, run D)* | `3` (`42–44`) | `0.9181 ± 0.0175` | `0.7780 ± 0.0532` | `0.6329 ± 0.1831` | `0.3973 ± 0.0897` | `0.5856 ± 0.0615` | `0.5000 ± 0.0000` |
-| `yolo11n-v5` (`cosine w=5.0`, *C6, run D*) | `3` (`42–44`) | `0.8168 ± 0.0618` | `0.6994 ± 0.1146` | `0.5064 ± 0.0553` | `0.3419 ± 0.0434` | `0.0906 ± 0.1570` | `0.9783 ± 0.0183` |
-
-**`yolo11n-v5` (`cosine w=5.0`) minus `yolo11n-concat`, in percentage points.** Runs A, B, C and D repeat the setting above with the same commit (`5f00e14`) and the same seeds, which gives `12` matched pairs. Runs A, B and C ran on Colab and run D on Kaggle, all on a `Tesla T4`.
-
-| Condition | Run A `mAP@50` | Run B `mAP@50` | Run C `mAP@50` | Run D `mAP@50` | Mean of `12` pairs | V5 lower in | Mean `mAP@50:95` | V5 lower in |
+| Setting | Seeds | `mAP@50` | Clean | `Glare-Only` | `Shift-Only` | `Corrupt+Shift` | `Drop-RGB` | Eval AUROC |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `Clean` | `−6.6` | `−5.6` | `−4.8` | `−10.1` | `−6.8` | `12/12` | `−9.0` | `12/12` |
-| `Glare-Only` | `−0.5` | `−0.1` | `−6.0` | `−7.9` | `−3.6` | `6/12` | `−5.8` | `12/12` |
-| `Shift-Only` | `+2.3` | `−16.9` | `−6.3` | `−12.6` | `−8.4` | `7/12` | `−4.5` | `8/12` |
-| `Corrupt+Shift` | `+0.6` | `−13.4` | `−1.7` | `−5.5` | `−5.0` | `6/12` | `−3.1` | `8/12` |
-| `Drop-RGB` | `−24.0` | `+1.3` | `−24.5` | `−49.5` | `−24.2` | `9/12` | `−9.8` | `10/12` |
+| `yolo11n-concat` *(C5)* | `3` (`42–44`) | old | `0.8946 ± 0.0086` | `0.7489 ± 0.0110` | `0.6987 ± 0.0284` | `0.4773 ± 0.0206` | `0.3876 ± 0.1384` | `0.5000 ± 0.0000` |
+| `yolo11n-v5` (`cosine w=2.0`, *C5*) | `3` (`42–44`) | old | `0.8709 ± 0.0376` | `0.7599 ± 0.0422` | `0.5310 ± 0.3140` | `0.3312 ± 0.1811` | `0.2293 ± 0.3972` | `0.9916 ± 0.0107` |
+| `yolo11n-concat` *(C6, run A)* | `3` (`42–44`) | corrected | `0.9020 ± 0.0265` | `0.7381 ± 0.0743` | `0.5901 ± 0.1064` | `0.3527 ± 0.0564` | `0.2726 ± 0.1097` | `0.5000 ± 0.0000` |
+| `yolo11n-v5` (`cosine w=5.0`, *C6, run A*) | `3` (`42–44`) | corrected | `0.8231 ± 0.0703` | `0.7261 ± 0.1039` | `0.6063 ± 0.1383` | `0.3456 ± 0.1126` | `0.0724 ± 0.1018` | `0.9956 ± 0.0025` |
+| `yolo11n-concat` *(C6, run B)* | `3` (`42–44`) | corrected | `0.8888 ± 0.0361` | `0.7360 ± 0.0471` | `0.7072 ± 0.0915` | `0.4187 ± 0.0880` | `0.2775 ± 0.1656` | `0.5000 ± 0.0000` |
+| `yolo11n-v5` (`cosine w=5.0`, *C6, run B*) | `3` (`42–44`) | corrected | `0.8285 ± 0.0208` | `0.7402 ± 0.0427` | `0.5344 ± 0.1920` | `0.2886 ± 0.1084` | `0.1193 ± 0.1178` | `0.9868 ± 0.0040` |
+| `yolo11n-concat` *(C6, run C)* | `3` (`42–44`) | corrected | `0.8718 ± 0.0381` | `0.7081 ± 0.0658` | `0.6284 ± 0.0864` | `0.3500 ± 0.0825` | `0.2466 ± 0.1361` | `0.5000 ± 0.0000` |
+| `yolo11n-v5` (`cosine w=5.0`, *C6, run C*) | `3` (`42–44`) | corrected | `0.8342 ± 0.0870` | `0.6445 ± 0.1266` | `0.5682 ± 0.1471` | `0.3267 ± 0.0592` | `0.0047 ± 0.0082` | `0.9959 ± 0.0035` |
+| `yolo11n-concat` *(C6, run D)* | `3` (`42–44`) | corrected | `0.8860 ± 0.0179` | `0.7293 ± 0.0586` | `0.5573 ± 0.1937` | `0.3181 ± 0.0896` | `0.3705 ± 0.1977` | `0.5000 ± 0.0000` |
+| `yolo11n-v5` (`cosine w=5.0`, *C6, run D*) | `3` (`42–44`) | corrected | `0.7721 ± 0.0806` | `0.6491 ± 0.1200` | `0.4200 ± 0.0590` | `0.2697 ± 0.0387` | `0.0109 ± 0.0188` | `0.9783 ± 0.0183` |
 
-- **`Clean` accuracy is lower than `Concat` in all `12` pairs.** The mean change is `−6.8 pp` `mAP@50` and `−9.0 pp` `mAP@50:95`.
-- **No consistent gain under shift or glare.** `Shift-Only` and `Corrupt+Shift` change sign between runs, and `Glare-Only` changes sign between seeds.
-- **The earlier single-seed `Drop-RGB` result did not replicate.** `seed=42` first gave `0.7760` (`2.05×` `Concat`) in Cycle 5; repeating that seed on commit `5f00e14` gave `0.0000` / `0.4906` / `0.0000` / `0.0000`. `yolo11n-v5` scored `0.0000` without RGB in `5` of `12` trainings, while `Concat` never scored below `0.3614`.
-- **Corruption detection does replicate:** AUROC `0.9956 ± 0.0025` / `0.9868 ± 0.0040` / `0.9959 ± 0.0035` / `0.9783 ± 0.0183`, against `0.5000` for `Concat`.
-- **Repeating one seed moves the scores a lot.** `yolo11n-concat` with `seed=42` gave `Clean` `0.9374` / `0.9468` / `0.9031` / `0.9081`, `Shift-Only` `0.6540` / `0.8579` / `0.7124` / `0.7700` and `Drop-RGB` `0.5324` / `0.5309` / `0.3877` / `0.6540`. GPU training here is not deterministic and the validation subset has only `40` images, so small differences between models should not be read as real effects.
+*Corrected values are recomputed from the saved precision and recall as `mAP@50 − (1 − recall) × precision / 2`, which works here because the dataset has one class. On run B, where the predictions were kept, they agree with the fixed function to within `0.01`. The Cycle-5 rows (`C5`) have no saved precision and keep the old values, so they cannot be compared with the corrected rows.*
+
+**`yolo11n-v5` (`cosine w=5.0`) minus `yolo11n-concat`, in percentage points.** Runs A, B, C and D repeat the setting above with the same commit (`5f00e14`) and the same seeds, which gives `12` matched pairs. Runs A, B and C ran on Colab and run D on Kaggle, all on a `Tesla T4`. The `mAP@50` columns are corrected; `mAP@50:95` cannot be corrected from the saved values.
+
+| Condition | Run A `mAP@50` | Run B `mAP@50` | Run C `mAP@50` | Run D `mAP@50` | Mean of `12` pairs | V5 lower in | Mean `mAP@50:95` *(old)* | V5 lower in *(old)* |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `Clean` | `−7.9` | `−6.0` | `−3.8` | `−11.4` | `−7.3` | `11/12` | `−9.0` | `12/12` |
+| `Glare-Only` | `−1.2` | `+0.4` | `−6.4` | `−8.0` | `−3.8` | `6/12` | `−5.8` | `12/12` |
+| `Shift-Only` | `+1.6` | `−17.3` | `−6.0` | `−13.7` | `−8.9` | `6/12` | `−4.5` | `8/12` |
+| `Corrupt+Shift` | `−0.7` | `−13.0` | `−2.3` | `−4.8` | `−5.2` | `7/12` | `−3.1` | `8/12` |
+| `Drop-RGB` | `−20.0` | `−15.8` | `−24.2` | `−36.0` | `−24.0` | `12/12` | `−9.8` | `10/12` |
+
+- **`Clean` accuracy is lower than `Concat` in `11` of `12` pairs.** The mean change is `−7.3 pp` corrected `mAP@50`, and `−9.0 pp` old `mAP@50:95`.
+- **No consistent gain under shift or glare.** `Shift-Only` changes sign between runs. `Corrupt+Shift` is lower on average in all four runs, but by only `0.7 pp` in run A, which is within the error of the correction; one of its `7` lower pairs is a tie. All three conditions change sign between seeds.
+- **The predicted shift is worse than no prediction.** Flow MAE is `9.5–31.2 px` over the `12` trainings, against `5.0 px` for predicting no shift (Section 4B).
+- **Without RGB, `yolo11n-v5` is lower than `Concat` in all `12` pairs**, although one pair differs by only `0.2 pp`, which is within the error of the correction. It averages `0.05` against `0.29` and scored `0.0000` in `5` of `12` trainings, while the lowest `Concat` score is `0.115`.
+- **The earlier single-seed `Drop-RGB` result did not replicate.** `seed=42` first gave an old `mAP@50` of `0.7760` (`2.05×` `Concat`) in Cycle 5; repeating that seed on commit `5f00e14` gave corrected values of `0.000` / `0.097` / `0.000` / `0.000`.
+- **Corruption detection does replicate:** AUROC `0.9956 ± 0.0025` / `0.9868 ± 0.0040` / `0.9959 ± 0.0035` / `0.9783 ± 0.0183`. `Concat` has no uncertainty output, so there is no score to compare.
+- **Repeating one seed moves the scores a lot.** `yolo11n-concat` with `seed=42` gave corrected `Clean` `0.916` / `0.917` / `0.843` / `0.879`, `Shift-Only` `0.574` / `0.785` / `0.599` / `0.707` and `Drop-RGB` `0.146` / `0.455` / `0.115` / `0.584`. GPU training here is not deterministic and the validation subset has only `40` images, so small differences between models should not be read as real effects.
 
 ### D. Upstream Coarse Cross-Modal Registration (`CoarseRGBTRegistrar`, `40` real frames each, `320px`)
 
@@ -197,6 +216,8 @@ All Cycle-5 runs use commit `739b778` (with `M3FD` `seed=42` from identical hype
 | `512px` (`PyTorch 2.14.1`, `ORT 1.32.0`) | `FP32` | `16.42` | `1.00×` | `186.39` | `5.37` | `1.00×` | `0.4277` | `0.2330` |
 | `512px` (`PyTorch 2.14.1`, `ORT 1.32.0`) | **`FP16-w` *(Cast)*** | `8.40` | `1.95×` | **`131.70`** | **`7.59`** | **`1.42×`** | **`0.4278`** | **`0.2334`** |
 | `512px` (`PyTorch 2.14.1`, `ORT 1.32.0`) | `INT8 QDQ` (`24` cal) | **`4.85`** | **`3.38×`** | `166.68` | `6.00` | `1.12×` | `0.3898` | `0.2201` |
+
+*Old `mAP`. File size and latency are not affected.*
 
 ---
 
