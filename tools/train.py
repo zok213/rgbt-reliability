@@ -203,12 +203,17 @@ def box_iou_np(a: np.ndarray, b: np.ndarray) -> np.ndarray:
 
 
 def compute_ap(recalls: np.ndarray, precisions: np.ndarray) -> float:
-    mrec = np.concatenate(([0.0], recalls, [1.0]))
-    mpre = np.concatenate(([1.0], precisions, [0.0]))
-    mpre = np.flip(np.maximum.accumulate(np.flip(mpre)))
+    r = np.asarray(recalls, dtype=np.float64)
+    p = np.asarray(precisions, dtype=np.float64)
+    if r.size == 0 or p.size == 0:
+        return 0.0
+    env = np.flip(np.maximum.accumulate(np.flip(p)))
     x = np.linspace(0.0, 1.0, 101)
-    _trapz = getattr(np, "trapezoid", None) or getattr(np, "trapz")
-    return float(_trapz(np.interp(x, mrec, mpre), x))
+    idx = np.searchsorted(r, x, side="left")
+    q = np.zeros_like(x)
+    valid = idx < env.size
+    q[valid] = env[idx[valid]]
+    return float(np.mean(q))
 
 
 def evaluate_map(preds_per_img: list[np.ndarray], gts_per_img: list[np.ndarray], nc: int) -> dict:
