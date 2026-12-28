@@ -29,7 +29,7 @@ except Exception:  # pragma: no cover
 def _xyxy_to_cxcywh(box: np.ndarray) -> np.ndarray:
     x1, y1, x2, y2 = box
     return np.array(
-        [0.5 * (x1 + x2), 0.5 * (y1 + y2), max(1e-3, x2 - x1), max(1e-3, y2 - y1)],
+        [0.5 * x1 + 0.5 * x2, 0.5 * y1 + 0.5 * y2, max(1e-3, x2 - x1), max(1e-3, y2 - y1)],
         dtype=np.float64,
     )
 
@@ -55,11 +55,20 @@ def _iou_matrix(boxes_a: np.ndarray, boxes_b: np.ndarray) -> np.ndarray:
     return (inter / union).squeeze(-1)
 
 
-def _cosine_dist_matrix(embs_a: np.ndarray, embs_b: np.ndarray) -> np.ndarray:
-    a = embs_a / np.maximum(1e-9, np.linalg.norm(embs_a, axis=1, keepdims=True))
-    b = embs_b / np.maximum(1e-9, np.linalg.norm(embs_b, axis=1, keepdims=True))
-    sim = np.clip(a @ b.T, -1.0, 1.0)
-    return 1.0 - sim
+def _cosine_dist_matrix(embs_a: np.ndarray, embs_b: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Return `(dist_matrix, valid_mask)` with finite cosine distances and pair validity."""
+    valid_a = np.all(np.isfinite(embs_a), axis=1)
+    valid_b = np.all(np.isfinite(embs_b), axis=1)
+    norm_a = np.linalg.norm(np.where(valid_a[:, None], embs_a, 0.0), axis=1)
+    norm_b = np.linalg.norm(np.where(valid_b[:, None], embs_b, 0.0), axis=1)
+    valid_a = valid_a & np.isfinite(norm_a) & (norm_a >= 1e-9)
+    valid_b = valid_b & np.isfinite(norm_b) & (norm_b >= 1e-9)
+    safe_a = np.where(valid_a[:, None], embs_a, 0.0) / np.where(valid_a, norm_a, 1.0)[:, None]
+    safe_b = np.where(valid_b[:, None], embs_b, 0.0) / np.where(valid_b, norm_b, 1.0)[:, None]
+    sim = np.clip(safe_a @ safe_b.T, -1.0, 1.0)
+    dist = 1.0 - sim
+    pair_valid = valid_a[:, None] & valid_b[None, :]
+    return np.where(pair_valid, dist, 0.0), pair_valid
 
 
 def _linear_assign(cost: np.ndarray, max_cost: float) -> tuple[list[tuple[int, int]], list[int], list[int]]:
@@ -89,6 +98,48 @@ def _linear_assign(cost: np.ndarray, max_cost: float) -> tuple[list[tuple[int, i
     unmatched_r = [r for r in range(n_rows) if r not in used_r]
     unmatched_c = [c for c in range(n_cols) if c not in used_c]
     return matches, unmatched_r, unmatched_c
+
+
+UNC_CAP = 1e4
+
+
+def _sanitize_scalar_unc(val) -> float:
+    try:
+        v = float(val)
+    except (TypeError, ValueError):
+        return 0.0
+    if np.isposinf(v):
+        return UNC_CAP
+    if (not np.isfinite(v)) or v < 0.0:
+        return 0.0
+    if v > UNC_CAP:
+        return UNC_CAP
+    return v
+
+
+def _sanitize_uncertainties(arr):
+    if arr is None:
+        return None
+    a = np.asarray(arr, dtype=np.float64).copy()
+    # +Inf -> high finite cap; NaN / -Inf / negative -> 0.0
+    pos_inf = np.isposinf(a)
+    a = np.where(pos_inf, UNC_CAP, a)
+    bad = (~np.isfinite(a)) | (a < 0.0)
+    a = np.where(bad, 0.0, a)
+    a = np.clip(a, 0.0, UNC_CAP)
+    return a
+
+
+def _sanitize_embedding(emb):
+    if emb is None:
+        return None
+    arr = np.asarray(emb, dtype=np.float64)
+    if arr.size == 0 or not np.all(np.isfinite(arr)):
+        return None
+    norm = float(np.linalg.norm(arr))
+    if not np.isfinite(norm) or norm < 1e-9:
+        return None
+    return arr
 
 
 @dataclass
@@ -181,15 +232,15 @@ class UncertaintyAwareRGBTTracker:
         z = _xyxy_to_cxcywh(box_xyxy)
         decoupled = rgb_emb is not None and ir_emb is not None
         if decoupled:
-            u_r = max(0.0, float(unc if rgb_unc is None else rgb_unc))
-            u_i = max(0.0, float(unc if ir_unc is None else ir_unc))
+            u_r = _sanitize_scalar_unc(unc if rgb_unc is None else rgb_unc)
+            u_i = _sanitize_scalar_unc(unc if ir_unc is None else ir_unc)
             # Exact parallel-sensor harmonic precision: clean IR prevents sluggish
             # Kalman drift during RGB-only glare/smoke bursts.
             u_joint = (u_r * u_i) / (u_r + u_i + 1e-6)
-            unc_clamped = max(0.0, float(u_joint))
+            unc_clamped = _sanitize_scalar_unc(u_joint)
         else:
             u_r = u_i = 0.0
-            unc_clamped = max(0.0, float(unc))
+            unc_clamped = _sanitize_scalar_unc(unc)
         R = self._R_base * (1.0 + self.unc_r_scale * unc_clamped)
         y = z - self._H @ t.x
         S = self._H @ t.P @ self._H.T + R
@@ -206,6 +257,7 @@ class UncertaintyAwareRGBTTracker:
         t.hits += 1
         t.time_since_update = 0
 
+        emb = _sanitize_embedding(emb)
         if emb is not None:
             e_norm = emb.astype(np.float64)
             e_norm = e_norm / max(1e-9, float(np.linalg.norm(e_norm)))
@@ -219,26 +271,30 @@ class UncertaintyAwareRGBTTracker:
                 t.embedding = updated / max(1e-9, float(np.linalg.norm(updated)))
 
         if decoupled:
-            er = rgb_emb.astype(np.float64)
-            er = er / max(1e-9, float(np.linalg.norm(er)))
-            ei = ir_emb.astype(np.float64)
-            ei = ei / max(1e-9, float(np.linalg.norm(ei)))
-            a_r = self.base_ema_alpha * float(np.exp(-self.unc_ema_beta * u_r))
-            a_i = self.base_ema_alpha * float(np.exp(-self.unc_ema_beta * u_i))
-            t.last_alpha_rgb = a_r
-            t.last_alpha_ir = a_i
-            if t.rgb_embedding is None:
-                t.rgb_embedding = er
-                t.last_alpha_rgb = 1.0
-            else:
-                ur = (1.0 - a_r) * t.rgb_embedding + a_r * er
-                t.rgb_embedding = ur / max(1e-9, float(np.linalg.norm(ur)))
-            if t.ir_embedding is None:
-                t.ir_embedding = ei
-                t.last_alpha_ir = 1.0
-            else:
-                ui = (1.0 - a_i) * t.ir_embedding + a_i * ei
-                t.ir_embedding = ui / max(1e-9, float(np.linalg.norm(ui)))
+            rgb_emb = _sanitize_embedding(rgb_emb)
+            ir_emb = _sanitize_embedding(ir_emb)
+            if rgb_emb is not None:
+                er = rgb_emb.astype(np.float64)
+                er = er / max(1e-9, float(np.linalg.norm(er)))
+                a_r = self.base_ema_alpha * float(np.exp(-self.unc_ema_beta * u_r))
+                t.last_alpha_rgb = a_r
+                if t.rgb_embedding is None:
+                    t.rgb_embedding = er
+                    t.last_alpha_rgb = 1.0
+                else:
+                    ur = (1.0 - a_r) * t.rgb_embedding + a_r * er
+                    t.rgb_embedding = ur / max(1e-9, float(np.linalg.norm(ur)))
+            if ir_emb is not None:
+                ei = ir_emb.astype(np.float64)
+                ei = ei / max(1e-9, float(np.linalg.norm(ei)))
+                a_i = self.base_ema_alpha * float(np.exp(-self.unc_ema_beta * u_i))
+                t.last_alpha_ir = a_i
+                if t.ir_embedding is None:
+                    t.ir_embedding = ei
+                    t.last_alpha_ir = 1.0
+                else:
+                    ui = (1.0 - a_i) * t.ir_embedding + a_i * ei
+                    t.ir_embedding = ui / max(1e-9, float(np.linalg.norm(ui)))
 
     def _spawn_track(
         self,
@@ -254,15 +310,18 @@ class UncertaintyAwareRGBTTracker:
         x = np.zeros(8, dtype=np.float64)
         x[:4] = z
         P = np.diag([10.0, 10.0, 10.0, 10.0, 25.0, 25.0, 25.0, 25.0]).astype(np.float64)
+        emb = _sanitize_embedding(emb)
         e_norm = None
         if emb is not None:
             e_norm = emb.astype(np.float64)
             e_norm = e_norm / max(1e-9, float(np.linalg.norm(e_norm)))
         r_norm = None
+        rgb_emb = _sanitize_embedding(rgb_emb)
         if rgb_emb is not None:
             r_norm = rgb_emb.astype(np.float64)
             r_norm = r_norm / max(1e-9, float(np.linalg.norm(r_norm)))
         i_norm = None
+        ir_emb = _sanitize_embedding(ir_emb)
         if ir_emb is not None:
             i_norm = ir_emb.astype(np.float64)
             i_norm = i_norm / max(1e-9, float(np.linalg.norm(i_norm)))
@@ -273,7 +332,7 @@ class UncertaintyAwareRGBTTracker:
                 P=P,
                 score=float(score),
                 cls_id=int(cls_id),
-                uncertainty=max(0.0, float(unc)),
+                uncertainty=_sanitize_scalar_unc(unc),
                 embedding=e_norm,
                 rgb_embedding=r_norm,
                 ir_embedding=i_norm,
@@ -300,37 +359,45 @@ class UncertaintyAwareRGBTTracker:
 
         # V3 Modality-Decoupled Bayesian Precision Matching
         if rgb_embeddings is not None and ir_embeddings is not None:
-            has_split = all(
-                self.tracks[i].rgb_embedding is not None and self.tracks[i].ir_embedding is not None
-                for i in track_indices
-            )
-            if has_split:
-                t_rgb = np.stack([self.tracks[i].rgb_embedding for i in track_indices], axis=0)
-                t_ir = np.stack([self.tracks[i].ir_embedding for i in track_indices], axis=0)
-                d_rgb = _cosine_dist_matrix(t_rgb, rgb_embeddings)
-                d_ir = _cosine_dist_matrix(t_ir, ir_embeddings)
-                ur = np.zeros(len(boxes), dtype=np.float64) if rgb_uncs is None else np.maximum(0.0, rgb_uncs)
-                ui = np.zeros(len(boxes), dtype=np.float64) if ir_uncs is None else np.maximum(0.0, ir_uncs)
-                r_rgb = np.exp(-self.unc_match_beta * ur)[None, :]
-                r_ir = np.exp(-self.unc_match_beta * ui)[None, :]
-                d_app = (r_rgb * d_rgb + r_ir * d_ir) / (r_rgb + r_ir + 1e-9)
-                eff_w = self.app_weight * np.maximum(r_rgb, r_ir)
-                return (1.0 - eff_w) * iou_cost + eff_w * d_app
+            split_idx = [
+                k
+                for k, ti in enumerate(track_indices)
+                if self.tracks[ti].rgb_embedding is not None and self.tracks[ti].ir_embedding is not None
+            ]
+            if split_idx:
+                t_rgb = np.stack([self.tracks[track_indices[k]].rgb_embedding for k in split_idx], axis=0)
+                t_ir = np.stack([self.tracks[track_indices[k]].ir_embedding for k in split_idx], axis=0)
+                d_rgb, valid_rgb = _cosine_dist_matrix(t_rgb, rgb_embeddings)
+                d_ir, valid_ir = _cosine_dist_matrix(t_ir, ir_embeddings)
+                ur = np.zeros(len(boxes), dtype=np.float64) if rgb_uncs is None else _sanitize_uncertainties(rgb_uncs)
+                ui = np.zeros(len(boxes), dtype=np.float64) if ir_uncs is None else _sanitize_uncertainties(ir_uncs)
+                r_rgb = np.where(valid_rgb, np.exp(-self.unc_match_beta * ur)[None, :], 0.0)
+                r_ir = np.where(valid_ir, np.exp(-self.unc_match_beta * ui)[None, :], 0.0)
+                r_sum = r_rgb + r_ir
+                has_pair = r_sum > 1e-12
+                d_app = np.where(has_pair, (r_rgb * d_rgb + r_ir * d_ir) / np.maximum(r_sum, 1e-12), 0.0)
+                eff_w = np.where(has_pair, self.app_weight * np.maximum(r_rgb, r_ir), 0.0)
+                cost = iou_cost.copy()
+                cost[split_idx, :] = (1.0 - eff_w) * iou_cost[split_idx, :] + eff_w * d_app
+                return cost
 
         if embeddings is None:
             return iou_cost
 
-        has_all_emb = all(self.tracks[i].embedding is not None for i in track_indices)
-        if not has_all_emb:
+        emb_idx = [k for k, ti in enumerate(track_indices) if self.tracks[ti].embedding is not None]
+        if not emb_idx:
             return iou_cost
 
-        t_embs = np.stack([self.tracks[i].embedding for i in track_indices], axis=0)
-        app_cost = _cosine_dist_matrix(t_embs, embeddings)
+        t_embs = np.stack([self.tracks[track_indices[k]].embedding for k in emb_idx], axis=0)
+        app_cost, pair_valid = _cosine_dist_matrix(t_embs, embeddings)
         if det_uncs is not None and self.unc_match_beta > 0.0:
-            eff_w = (self.app_weight * np.exp(-self.unc_match_beta * np.maximum(0.0, det_uncs)))[None, :]
+            raw_w = (self.app_weight * np.exp(-self.unc_match_beta * _sanitize_uncertainties(det_uncs)))[None, :]
         else:
-            eff_w = self.app_weight
-        return (1.0 - eff_w) * iou_cost + eff_w * app_cost
+            raw_w = self.app_weight
+        eff_w = np.where(pair_valid, raw_w, 0.0)
+        cost = iou_cost.copy()
+        cost[emb_idx, :] = (1.0 - eff_w) * iou_cost[emb_idx, :] + eff_w * app_cost
+        return cost
 
     def update(
         self,
@@ -351,6 +418,7 @@ class UncertaintyAwareRGBTTracker:
         modality-decoupled RGB/IR mode (V3) when ``rgb_embeddings`` and
         ``ir_embeddings`` are provided.
         """
+        # Filter detections with non-finite boxes/scores before matching/spawning
         boxes = np.asarray(boxes, dtype=np.float64).reshape(-1, 4)
         scores = np.asarray(scores, dtype=np.float64).reshape(-1)
         n = len(boxes)
@@ -367,8 +435,53 @@ class UncertaintyAwareRGBTTracker:
         i_uncs = None if ir_uncertainties is None else np.asarray(ir_uncertainties, dtype=np.float64)
         decoupled = r_embs is not None and i_embs is not None
 
+        uncertainties = _sanitize_uncertainties(uncertainties)
+        if r_uncs is not None:
+            r_uncs = _sanitize_uncertainties(r_uncs)
+        if i_uncs is not None:
+            i_uncs = _sanitize_uncertainties(i_uncs)
+
+        if n > 0:
+            with np.errstate(over="ignore", invalid="ignore"):
+                cx_check = 0.5 * boxes[:, 0] + 0.5 * boxes[:, 2]
+                cy_check = 0.5 * boxes[:, 1] + 0.5 * boxes[:, 3]
+                sum_x_check = boxes[:, 0] + boxes[:, 2]
+                sum_y_check = boxes[:, 1] + boxes[:, 3]
+                w_check = boxes[:, 2] - boxes[:, 0]
+                h_check = boxes[:, 3] - boxes[:, 1]
+            derived_finite = (
+                np.isfinite(cx_check)
+                & np.isfinite(cy_check)
+                & np.isfinite(sum_x_check)
+                & np.isfinite(sum_y_check)
+                & np.isfinite(w_check)
+                & np.isfinite(h_check)
+            )
+            valid_mask = np.all(np.isfinite(boxes), axis=1) & np.isfinite(scores) & derived_finite
+            if not valid_mask.all():
+                idx = np.where(valid_mask)[0]
+                boxes = boxes[idx]
+                scores = scores[idx]
+                cls_ids = cls_ids[idx]
+                uncertainties = uncertainties[idx]
+                if embs is not None:
+                    embs = embs[idx]
+                if r_embs is not None:
+                    r_embs = r_embs[idx]
+                if i_embs is not None:
+                    i_embs = i_embs[idx]
+                if r_uncs is not None:
+                    r_uncs = r_uncs[idx]
+                if i_uncs is not None:
+                    i_uncs = i_uncs[idx]
+                n = len(boxes)
+
         for t in self.tracks:
             self._predict_track(t)
+
+        if n == 0:
+            self.tracks = [t for t in self.tracks if t.time_since_update <= self.max_age]
+            return []
 
         high_mask = scores >= self.high_thresh
         low_mask = (scores >= self.low_thresh) & (~high_mask)

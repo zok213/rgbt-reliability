@@ -73,6 +73,7 @@ def compute_modality_invariant_edges(img: np.ndarray, blur_sigma: float = 1.2) -
     gy = cv2.Scharr(gray, cv2.CV_32F, 0, 1)
     mag = np.sqrt(gx * gx + gy * gy)
 
+    mag = np.nan_to_num(mag, nan=0.0, posinf=0.0, neginf=0.0)
     p99 = float(np.percentile(mag, 99.0)) if mag.size else 0.0
     if p99 > 1e-6:
         mag = np.clip(mag / p99, 0.0, 1.0)
@@ -203,17 +204,24 @@ class CoarseRGBTRegistrar:
         self.motion_model = motion_model
         self.cv_motion = _MOTION_MAP[motion_model]
         self.scales = tuple(sorted(float(s) for s in scales if 0.0 < s <= 1.0))
+        if not self.scales:
+            raise ValueError('scales must contain at least one value in (0, 1]')
         self.max_iter = int(max_iter)
         self.eps = float(eps)
         self.min_ncc_gain = float(min_ncc_gain)
         self.min_ncc_after = float(min_ncc_after)
         self.min_edge_std = float(min_edge_std)
         self.max_disp_frac = float(max_disp_frac)
+        if not math.isfinite(self.max_disp_frac) or self.max_disp_frac <= 0.0:
+            raise ValueError('max_disp_frac must be finite and > 0')
         self.use_phase_init = bool(use_phase_init)
         self.blur_sigma = float(blur_sigma)
 
     def estimate(self, rgb_img: np.ndarray, ir_img: np.ndarray) -> tuple[np.ndarray, float, float, bool, str]:
         """Estimate coarse warp mapping RGB (template) -> IR (input) coordinates."""
+        if rgb_img.size == 0 or ir_img.size == 0 or rgb_img.ndim < 2 or ir_img.ndim < 2:
+            identity = _identity_matrix(self.motion_model)
+            return identity, 0.0, 0.0, False, 'empty_input'
         h, w = rgb_img.shape[:2]
         if ir_img.shape[:2] != (h, w):
             ir_work = cv2.resize(ir_img, (w, h), interpolation=cv2.INTER_LINEAR)
@@ -296,6 +304,21 @@ class CoarseRGBTRegistrar:
     def register(self, rgb_img: np.ndarray, ir_img: np.ndarray) -> RegistrationResult:
         """Align ``ir_img`` to ``rgb_img`` coordinates with safety fallback."""
         t0 = time.perf_counter()
+        if rgb_img.size == 0 or ir_img.size == 0 or rgb_img.ndim < 2 or ir_img.ndim < 2:
+            identity = _identity_matrix(self.motion_model)
+            h = rgb_img.shape[0] if rgb_img.ndim >= 2 and rgb_img.shape[0] > 0 else 1
+            w = rgb_img.shape[1] if rgb_img.ndim >= 2 and rgb_img.shape[1] > 0 else 1
+            warped_ir = np.zeros((h, w), dtype=np.uint8)
+            return RegistrationResult(
+                warped_ir=warped_ir,
+                warp_matrix=identity,
+                motion_model=self.motion_model,
+                ncc_before=0.0,
+                ncc_after=0.0,
+                accepted=False,
+                reason='empty_input',
+                elapsed_ms=round((time.perf_counter()-t0)*1000.0, 2),
+            )
         h, w = rgb_img.shape[:2]
         ir_work = cv2.resize(ir_img, (w, h), interpolation=cv2.INTER_LINEAR) if ir_img.shape[:2] != (h, w) else ir_img
         warp, ncc_before, ncc_after, accepted, reason = self.estimate(rgb_img, ir_work)
