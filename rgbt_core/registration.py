@@ -306,11 +306,9 @@ class CoarseRGBTRegistrar:
         t0 = time.perf_counter()
         if rgb_img.size == 0 or ir_img.size == 0 or rgb_img.ndim < 2 or ir_img.ndim < 2:
             identity = _identity_matrix(self.motion_model)
-            h = rgb_img.shape[0] if rgb_img.ndim >= 2 else 0
-            w = rgb_img.shape[1] if rgb_img.ndim >= 2 else 0
-            if h == 0 or w == 0:
-                h, w = 1, 1
-            warped_ir = ir_img.copy() if ir_img.size else np.zeros((h, w), dtype=np.uint8)
+            h = rgb_img.shape[0] if rgb_img.ndim >= 2 and rgb_img.shape[0] > 0 else 1
+            w = rgb_img.shape[1] if rgb_img.ndim >= 2 and rgb_img.shape[1] > 0 else 1
+            warped_ir = np.zeros((h, w), dtype=np.uint8)
             return RegistrationResult(
                 warped_ir=warped_ir,
                 warp_matrix=identity,

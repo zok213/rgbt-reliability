@@ -55,13 +55,20 @@ def _iou_matrix(boxes_a: np.ndarray, boxes_b: np.ndarray) -> np.ndarray:
     return (inter / union).squeeze(-1)
 
 
-def _cosine_dist_matrix(embs_a: np.ndarray, embs_b: np.ndarray) -> np.ndarray:
-    a_clean = np.nan_to_num(embs_a, nan=0.0, posinf=0.0, neginf=0.0)
-    b_clean = np.nan_to_num(embs_b, nan=0.0, posinf=0.0, neginf=0.0)
-    a = a_clean / np.maximum(1e-9, np.linalg.norm(a_clean, axis=1, keepdims=True))
-    b = b_clean / np.maximum(1e-9, np.linalg.norm(b_clean, axis=1, keepdims=True))
-    sim = np.clip(a @ b.T, -1.0, 1.0)
-    return 1.0 - sim
+def _cosine_dist_matrix(embs_a: np.ndarray, embs_b: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Return `(dist_matrix, valid_mask)` with finite cosine distances and pair validity."""
+    valid_a = np.all(np.isfinite(embs_a), axis=1)
+    valid_b = np.all(np.isfinite(embs_b), axis=1)
+    norm_a = np.linalg.norm(np.where(valid_a[:, None], embs_a, 0.0), axis=1)
+    norm_b = np.linalg.norm(np.where(valid_b[:, None], embs_b, 0.0), axis=1)
+    valid_a = valid_a & np.isfinite(norm_a) & (norm_a >= 1e-9)
+    valid_b = valid_b & np.isfinite(norm_b) & (norm_b >= 1e-9)
+    safe_a = np.where(valid_a[:, None], embs_a, 0.0) / np.where(valid_a, norm_a, 1.0)[:, None]
+    safe_b = np.where(valid_b[:, None], embs_b, 0.0) / np.where(valid_b, norm_b, 1.0)[:, None]
+    sim = np.clip(safe_a @ safe_b.T, -1.0, 1.0)
+    dist = 1.0 - sim
+    pair_valid = valid_a[:, None] & valid_b[None, :]
+    return np.where(pair_valid, dist, 0.0), pair_valid
 
 
 def _linear_assign(cost: np.ndarray, max_cost: float) -> tuple[list[tuple[int, int]], list[int], list[int]]:
@@ -127,9 +134,10 @@ def _sanitize_embedding(emb):
     if emb is None:
         return None
     arr = np.asarray(emb, dtype=np.float64)
-    if not np.all(np.isfinite(arr)):
-        arr = np.nan_to_num(arr, nan=0.0, posinf=0.0, neginf=0.0)
-    if float(np.linalg.norm(arr)) < 1e-9:
+    if arr.size == 0 or not np.all(np.isfinite(arr)):
+        return None
+    norm = float(np.linalg.norm(arr))
+    if not np.isfinite(norm) or norm < 1e-9:
         return None
     return arr
 
@@ -351,37 +359,45 @@ class UncertaintyAwareRGBTTracker:
 
         # V3 Modality-Decoupled Bayesian Precision Matching
         if rgb_embeddings is not None and ir_embeddings is not None:
-            has_split = all(
-                self.tracks[i].rgb_embedding is not None and self.tracks[i].ir_embedding is not None
-                for i in track_indices
-            )
-            if has_split:
-                t_rgb = np.stack([self.tracks[i].rgb_embedding for i in track_indices], axis=0)
-                t_ir = np.stack([self.tracks[i].ir_embedding for i in track_indices], axis=0)
-                d_rgb = _cosine_dist_matrix(t_rgb, rgb_embeddings)
-                d_ir = _cosine_dist_matrix(t_ir, ir_embeddings)
+            split_idx = [
+                k
+                for k, ti in enumerate(track_indices)
+                if self.tracks[ti].rgb_embedding is not None and self.tracks[ti].ir_embedding is not None
+            ]
+            if split_idx:
+                t_rgb = np.stack([self.tracks[track_indices[k]].rgb_embedding for k in split_idx], axis=0)
+                t_ir = np.stack([self.tracks[track_indices[k]].ir_embedding for k in split_idx], axis=0)
+                d_rgb, valid_rgb = _cosine_dist_matrix(t_rgb, rgb_embeddings)
+                d_ir, valid_ir = _cosine_dist_matrix(t_ir, ir_embeddings)
                 ur = np.zeros(len(boxes), dtype=np.float64) if rgb_uncs is None else _sanitize_uncertainties(rgb_uncs)
                 ui = np.zeros(len(boxes), dtype=np.float64) if ir_uncs is None else _sanitize_uncertainties(ir_uncs)
-                r_rgb = np.exp(-self.unc_match_beta * ur)[None, :]
-                r_ir = np.exp(-self.unc_match_beta * ui)[None, :]
-                d_app = (r_rgb * d_rgb + r_ir * d_ir) / (r_rgb + r_ir + 1e-9)
-                eff_w = self.app_weight * np.maximum(r_rgb, r_ir)
-                return (1.0 - eff_w) * iou_cost + eff_w * d_app
+                r_rgb = np.where(valid_rgb, np.exp(-self.unc_match_beta * ur)[None, :], 0.0)
+                r_ir = np.where(valid_ir, np.exp(-self.unc_match_beta * ui)[None, :], 0.0)
+                r_sum = r_rgb + r_ir
+                has_pair = r_sum > 1e-12
+                d_app = np.where(has_pair, (r_rgb * d_rgb + r_ir * d_ir) / np.maximum(r_sum, 1e-12), 0.0)
+                eff_w = np.where(has_pair, self.app_weight * np.maximum(r_rgb, r_ir), 0.0)
+                cost = iou_cost.copy()
+                cost[split_idx, :] = (1.0 - eff_w) * iou_cost[split_idx, :] + eff_w * d_app
+                return cost
 
         if embeddings is None:
             return iou_cost
 
-        has_all_emb = all(self.tracks[i].embedding is not None for i in track_indices)
-        if not has_all_emb:
+        emb_idx = [k for k, ti in enumerate(track_indices) if self.tracks[ti].embedding is not None]
+        if not emb_idx:
             return iou_cost
 
-        t_embs = np.stack([self.tracks[i].embedding for i in track_indices], axis=0)
-        app_cost = _cosine_dist_matrix(t_embs, embeddings)
+        t_embs = np.stack([self.tracks[track_indices[k]].embedding for k in emb_idx], axis=0)
+        app_cost, pair_valid = _cosine_dist_matrix(t_embs, embeddings)
         if det_uncs is not None and self.unc_match_beta > 0.0:
-            eff_w = (self.app_weight * np.exp(-self.unc_match_beta * _sanitize_uncertainties(det_uncs)))[None, :]
+            raw_w = (self.app_weight * np.exp(-self.unc_match_beta * _sanitize_uncertainties(det_uncs)))[None, :]
         else:
-            eff_w = self.app_weight
-        return (1.0 - eff_w) * iou_cost + eff_w * app_cost
+            raw_w = self.app_weight
+        eff_w = np.where(pair_valid, raw_w, 0.0)
+        cost = iou_cost.copy()
+        cost[emb_idx, :] = (1.0 - eff_w) * iou_cost[emb_idx, :] + eff_w * app_cost
+        return cost
 
     def update(
         self,
@@ -426,7 +442,17 @@ class UncertaintyAwareRGBTTracker:
             i_uncs = _sanitize_uncertainties(i_uncs)
 
         if n > 0:
-            valid_mask = np.all(np.isfinite(boxes), axis=1) & np.isfinite(scores)
+            cx_check = 0.5 * boxes[:, 0] + 0.5 * boxes[:, 2]
+            cy_check = 0.5 * boxes[:, 1] + 0.5 * boxes[:, 3]
+            w_check = boxes[:, 2] - boxes[:, 0]
+            h_check = boxes[:, 3] - boxes[:, 1]
+            derived_finite = (
+                np.isfinite(cx_check)
+                & np.isfinite(cy_check)
+                & np.isfinite(w_check)
+                & np.isfinite(h_check)
+            )
+            valid_mask = np.all(np.isfinite(boxes), axis=1) & np.isfinite(scores) & derived_finite
             if not valid_mask.all():
                 idx = np.where(valid_mask)[0]
                 boxes = boxes[idx]

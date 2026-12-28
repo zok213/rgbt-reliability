@@ -25,8 +25,16 @@ def test_nan_inf_uncertainty_tracker():
 
 def test_nonfinite_boxes_scores_filtered():
     t = UncertaintyAwareRGBTTracker()
-    boxes = np.array([[0, 0, 10, 10], [np.nan, 0, 10, 10], [5, 5, 15, 15]], dtype=float)
-    scores = np.array([0.9, 0.8, np.inf])
+    boxes = np.array(
+        [
+            [0.0, 0.0, 10.0, 10.0],
+            [np.nan, 0.0, 10.0, 10.0],
+            [5.0, 5.0, 15.0, 15.0],
+            [-1e308, 0.0, 1e308, 10.0],  # finite coords whose width overflows to +inf
+        ],
+        dtype=float,
+    )
+    scores = np.array([0.9, 0.8, np.inf, 0.95])
     out = t.update(boxes, scores)
     assert len(out) == 1
     assert out[0]["score"] == pytest.approx(0.9)
@@ -40,7 +48,8 @@ def test_zero_norm_nan_embedding_association_stays_finite():
     assert len(out1) == 1
     tid = out1[0]["track_id"]
 
-    # Frame 2: valid box with NaN embedding matches existing track without poisoning prototype
+    # Frame 2: valid box with NaN embedding matches existing track without poisoning prototype;
+    # zero-norm detection spawns track 2 without storing a zero prototype.
     out2 = t.update(
         np.array([[1, 1, 21, 21], [100, 100, 120, 120]], dtype=float),
         np.array([0.9, 0.85]),
@@ -50,6 +59,8 @@ def test_zero_norm_nan_embedding_association_stays_finite():
     assert any(r["track_id"] == tid for r in out2)
     assert t.tracks[0].embedding is not None
     assert np.all(np.isfinite(t.tracks[0].embedding))
+    assert np.allclose(t.tracks[0].embedding, [1.0, 0.0])
+    assert t.tracks[1].embedding is None
 
 
 def test_registration_empty_input():
@@ -63,13 +74,24 @@ def test_registration_empty_input():
     res = r.register(rgb, ir)
     assert res.accepted is False
     assert res.reason == "empty_input"
+    assert res.warped_ir.shape == (1, 1)
+
+    rgb2 = np.zeros((6, 8), dtype=np.uint8)
+    ir_1d = np.ones((4,), dtype=np.uint8)
+    res2 = r.register(rgb2, ir_1d)
+    assert res2.accepted is False
+    assert res2.warped_ir.shape == (6, 8)
 
 
 def test_registration_nan_pixels():
-    rgb = np.full((8, 8), np.nan, dtype=np.float32)
+    # Include both strong finite edges and NaN pixels so unsanitized percentile yields NaN.
+    rgb = np.zeros((16, 16), dtype=np.float32)
+    rgb[:, 8:] = 1.0
+    rgb[0, 0] = np.nan
     edges = compute_modality_invariant_edges(rgb)
-    assert edges.shape == (8, 8)
+    assert edges.shape == (16, 16)
     assert np.all(np.isfinite(edges))
+    assert float(edges.max()) > 0.0
 
 
 def test_registration_invalid_params():
