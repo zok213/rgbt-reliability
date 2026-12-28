@@ -18,7 +18,7 @@ Every number, equation, parameter count, latency figure, and failure mode in thi
 | Finding | Measured Result | Evidence |
 | :--- | :--- | :--- |
 | **Eval-Time Corruption Detection** | **`0.9933 ± 0.0050` AUROC** (`yolo26n-v5`, 3-seed `512px`, `Tesla T4`); `Concat` has no uncertainty output, so it has no score to compare | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) |
-| **`V5` vs `Concat` on full `M3FD_RGBT` (`yolo26n`, `100ep`, 3 seeds)** | Corrected `mAP@50`: no gain on `Clean` (`−0.4 pp`) or `Glare-Only` (`−0.1 pp`). Higher without RGB (`+6.0 pp`) and under a fixed IR shift (`+4.1 pp`), positive in all 3 seeds. The cause is not isolated yet | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) |
+| **`V5` vs `Concat` on full `M3FD_RGBT` (`yolo26n`, `100ep`, 3 seeds)** | Corrected `mAP@50`: no gain on `Clean` (`−0.4 pp`) or `Glare-Only` (`−0.1 pp`). Higher without RGB (`+6.0 pp`) and under a fixed IR shift (`+4.1 pp`), positive in all 3 seeds. `Concat` with the same modality dropout already gives `+4.6` and `+3.9 pp` of this; a further gain from the fusion module is not clear | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) |
 | **Cosine `L_align` (`NIICU_RGBT`, `512px`)** | Four 3-seed runs of `w=5.0 cosine`, corrected `mAP@50`: `Clean` is lower than `Concat` in `11` of `12` matched pairs (mean `−7.3 pp`), with no consistent gain under shift (`+1.6` / `−17.3` / `−6.0` / `−13.7` `pp`). Flow error is `9.5–31.2 px`, worse than predicting no shift (`5.0 px`). Corruption detection holds (`0.978–0.996` AUROC) | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) |
 | **E2E Head-Gap Narrowing (`yolo26n-v5`)** | `M3FD` (`240/80` and `400/120`), old `mAP`: `20ep +0.0872` -> `30ep +0.0633` -> `60ep +0.0258`. Full split, `100ep`, 3 seeds, corrected: **`+0.0152`** (`Concat`: `+0.0141`) | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) |
 | **Upstream Coarse Registration** | `CoarseRGBTRegistrar`: **`22.59 -> 1.16 px`** (`-94.9%`, `100% <=8px`), homography **`14.42 -> 2.03 px`** (`-86.0%`) | [rgbt_core/registration.py](rgbt_core/registration.py) |
@@ -97,7 +97,7 @@ Complete tables (including hardware profiling, scratch vs. pretrained progressio
 
 ### Full `M3FD_RGBT`, `yolo26n`, `512px`, 100 Epochs, 3 Seeds (corrected `mAP`)
 
-`3,780` training and `420` validation images. Both models use the same detector, seeds, training recipe and share of corrupted batches; only the three fusion layers differ.
+`3,780` training and `420` validation images. Both models use the same detector, seeds, training recipe and share of corrupted batches; only the three fusion layers differ, and those of `V5` also apply modality dropout during training.
 
 | Condition (`mAP@50`) | `yolo26n-concat` | `yolo26n-v5` | `V5 − Concat`, seeds `42` / `43` / `44` (pp) | Mean (pp) |
 | :--- | :---: | :---: | :---: | :---: |
@@ -110,8 +110,27 @@ Complete tables (including hardware profiling, scratch vs. pretrained progressio
 
 - **`V5` does not improve `Clean` or `Glare-Only` detection.** It also has `17%` more parameters (`4.56 M` against `3.91 M`).
 - **`V5` scores higher without RGB and under a fixed IR shift.** The size of the `Drop-RGB` gain varies a lot between seeds (`+3.1` to `+9.9 pp`). If the seeds are treated as independent, the 95% interval is `[+1.6, +10.5]` for `Drop-RGB` and `[−0.1, +8.3]` for `Shift-Only`, so the second one is borderline.
-- **The cause is not isolated.** `V5` also trains with modality dropout and `Concat` does not. The shift gain does not come from correct alignment, because the flow error (`6.6–6.8 px`) is still worse than predicting no shift (`5.0 px`).
+- **The shift gain does not come from correct alignment.** The flow error (`6.6–6.8 px`) is still worse than predicting no shift (`5.0 px`).
 - **These values may be optimistic for new scenes.** In this split, `415` of the `420` validation images have a neighbouring frame number in the training set.
+
+#### Where the gain comes from
+
+`Concat + dropout` is the same `Concat` model trained with the modality dropout of `V5` (3 seeds, not in the repository yet).
+
+| Condition (`mAP@50`) | `Concat` | `Concat + dropout` | `V5` | Gain from dropout (pp) | Further gain from the `V5` module (pp) |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `Clean` | `0.7127` | `0.7150` | `0.7089` | `+0.2` | `−0.6` |
+| `Glare-Only` | `0.6685` | `0.6745` | `0.6671` | `+0.6` | `−0.7` |
+| `Shift-Only` | `0.5611` | `0.5998` | `0.6024` | **`+3.9`** | `+0.3` |
+| `Corrupt+Shift` | `0.4092` | `0.4306` | `0.4268` | **`+2.1`** | `−0.4` |
+| `Drop-RGB` | `0.5500` | `0.5963` | `0.6104` | **`+4.6`** | `+1.4` |
+| `Clean`, `mAP@50:95` | `0.4555` | `0.4581` | `0.4469` | `+0.3` | **`−1.1`** |
+
+*Bold: the same sign in all 3 seeds, and a 95% interval over images that excludes `0`.*
+
+- **Modality dropout explains most of the gain.** `Concat + dropout` comes close to `V5` without the extra fusion module.
+- **A gain from the module itself is not shown, but not ruled out.** Under `Drop-RGB` it is positive in all 3 seeds (`+1.3` / `+2.9` / `+0.1 pp`), with a 95% image interval of `[−0.2, +3.2]`.
+- **Three seeds are few.** With the seeds treated as independent, the intervals of the dropout gains still include `0` (`Drop-RGB`: `[−0.7, +10.0]`).
 
 Intervals, the `yolo11n` pair and the full setup: [docs/BENCHMARKS.md, Section 8](docs/BENCHMARKS.md).
 
@@ -219,7 +238,7 @@ python tools/visualize_gates.py --brightness 0.15 --output gate_viz.png
 ## Candid Limitations & Next Steps
 
 - **What the full `M3FD_RGBT` runs do not show:** The `100ep` comparison on the full `3,780/420` split covers one dataset, one detector size and three seeds. Three points stay open:
-  - **Mechanism:** a `Concat` baseline with modality dropout is needed before the `Drop-RGB` gain can be credited to the reliability gate.
+  - **Fusion module:** most of the gain comes from modality dropout. More seeds are needed to tell whether the `V5` module adds a small gain under `Drop-RGB` or none.
   - **Generality:** on `NIICU_RGBT` with `yolo11n`, `V5` was lower than `Concat` without RGB in all `12` pairs, the opposite of the `M3FD_RGBT` result. With `yolo11n` on `M3FD_RGBT` (one seed), no difference between the two is clear.
   - **Split:** almost every validation image is next to a training frame, and `best.pt` was selected on the same validation set, so a split by scene is needed.
 - **Cosine `L_align` has not shown an accuracy gain on `NIICU_RGBT`:** At `140/40`, `512px`, four 3-seed runs of `w=5.0 cosine` give lower corrected `Clean` `mAP@50` than `Concat` in `11` of `12` matched pairs (mean `−7.3 pp`), and `Shift-Only` changes of `+1.6` / `−17.3` / `−6.0` / `−13.7` `pp`. Without RGB, `yolo11n-v5` averages `0.05` against `0.29` for `Concat`, and scored `0.0000` in `5` of `12` trainings, so the earlier single-seed `Drop-RGB 0.7760` (`2.05×` `Concat`) did not replicate. These corrected values were recomputed from the saved precision and recall, which works here because the dataset has one class; on run B they agree with the fixed function to within `0.01`. Repeating the same seed can move `mAP@50` by more than `0.10` on `40` validation images, so the next step is the full `485`-image validation split with deterministic training.
