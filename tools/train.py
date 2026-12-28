@@ -42,6 +42,7 @@ VARIANT_CONFIGS = {
     "yolo11n-concat": ("YOLOv11-RGBT/ultralytics/cfg/models/11-RGBT/yolo11-RGBT-midfusion.yaml", "n", 4),
     "yolo11n-v3": ("YOLOv11-RGBT/ultralytics/cfg/models/11-RGBT/yolo11x-RGBT-gated-v3.yaml", "n", 4),
     "yolo11n-v5": ("YOLOv11-RGBT/ultralytics/cfg/models/11-RGBT/yolo11-RGBT-v5.yaml", "n", 4),
+    "yolo26n-concat": ("YOLOv11-RGBT/ultralytics/cfg/models/26/yolo26-RGBT-concat.yaml", "n", 4),
     "yolo26n-v4": ("YOLOv11-RGBT/ultralytics/cfg/models/26/yolo26-RGBT-v4.yaml", "n", 4),
     "yolo26n-v5": ("YOLOv11-RGBT/ultralytics/cfg/models/26/yolo26-RGBT-v5.yaml", "n", 4),
     "yolo26s-v4": ("YOLOv11-RGBT/ultralytics/cfg/models/26/yolo26-RGBT-v4.yaml", "s", 4),

@@ -285,13 +285,7 @@ python -u tools/train.py --variant yolo26n-v5 \
   --workers 2 --cache-ram --amp --eval-interval 10 --out-dir runs/m3fd_full_yolo26n_v5
 ```
 
-`yolo26n-concat` is not a `--variant` of `tools/train.py` yet. It is `yolo26-RGBT-v5.yaml` with the three fusion layers replaced:
-
-```yaml
-  - [[6, 18], 1, Concat, [1]]     # 25, was GatedSpatialFusion_V5
-  - [[8, 20], 1, Concat, [1]]     # 26, was GatedSpatialFusion_V5
-  - [[12, 24], 1, Concat, [1]]    # 27, was GatedSpatialFusion_V5
-```
+The `Concat` runs use the same command with `--variant yolo26n-concat`. Its model file, `yolo26-RGBT-concat.yaml`, is `yolo26-RGBT-v5.yaml` with only the three fusion layers (`25`–`27`) replaced by `Concat`.
 
 The `yolo11n-concat` run used `--align-loss-weight 0.0`, which corrupts `35%` of the batches. A current checkout selects `best.pt` with the fixed `compute_ap()`, so the chosen epoch can differ from the runs above.
 
