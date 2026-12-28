@@ -616,3 +616,49 @@ def test_yolo26n_concat_is_v5_with_only_the_fusion_layers_replaced():
     loss.backward()
     grads = [model.model[i].conv.weight.grad for i in (2, 14)]  # RGB and IR stems
     assert all(g is not None and g.abs().sum() > 0 for g in grads)
+
+
+def test_yolo26n_concat_dropout_only_adds_v5_modality_dropout():
+    import yaml
+    from tools.train import VARIANT_CONFIGS, build_model, set_fusion_dropout
+    from ultralytics.nn.modules.block import ConcatDropout, GatedSpatialFusion_V5
+
+    cfg = {v: yaml.safe_load((ROOT / VARIANT_CONFIGS[v][0]).read_text(encoding="utf-8")) for v in ("yolo26n-concat", "yolo26n-concat-dropout")}
+    plain, drop = cfg["yolo26n-concat"], cfg["yolo26n-concat-dropout"]
+    layers_p, layers_d = plain["backbone"] + plain["head"], drop["backbone"] + drop["head"]
+    assert [i for i, (a, b) in enumerate(zip(layers_p, layers_d)) if a != b] == [25, 26, 27]
+    assert len(layers_p) == len(layers_d) and all(layers_d[i] == [layers_p[i][0], 1, "ConcatDropout", []] for i in (25, 26, 27))
+    assert {k: v for k, v in plain.items() if k != "backbone"} == {k: v for k, v in drop.items() if k != "backbone"}
+
+    # In eval() the model is exactly the plain Concat model.
+    torch.manual_seed(0)
+    model, reference = (build_model(v, nc=6, device="cpu") for v in ("yolo26n-concat-dropout", "yolo26n-concat"))
+    layers = [m for m in model.modules() if isinstance(m, ConcatDropout)]
+    assert len(layers) == 3 and sum(p.numel() for p in model.parameters()) == 3_909_980 + 1_024
+    state = {k: v for k, v in model.state_dict().items() if not k.endswith(("E_rgb", "E_ir"))}
+    reference.load_state_dict(state, strict=True)
+    x = torch.rand(1, 4, 160, 160)
+    with torch.no_grad():
+        a, b = model.eval()(x), reference.eval()(x)
+    assert torch.equal(a[0] if isinstance(a, tuple) else a, b[0] if isinstance(b, tuple) else b)
+
+    # The warmup schedule reaches the layers, and the drop decisions match V5 for the same random state.
+    set_fusion_dropout(model, 0.15)
+    assert all(m.dropout_prob == 0.15 for m in layers)
+    layer = layers[0].train()
+    c = layer.E_rgb.shape[1]
+    v5 = GatedSpatialFusion_V5(2 * c, 2 * c, dropout_prob=0.15).train()
+    v5.export_gates = True
+    rgb, ir, image = torch.randn(1, c, 4, 4), torch.randn(1, c, 4, 4), torch.rand(1, 3, 32, 32)
+    seen = set()
+    for seed in range(200):
+        torch.manual_seed(seed)
+        y = layer([rgb, ir])
+        got = (torch.equal(y[:, :c], layer.E_rgb.expand_as(rgb)), torch.equal(y[:, c:], layer.E_ir.expand_as(ir)))
+        assert got[0] or torch.equal(y[:, :c], rgb)
+        assert got[1] or torch.equal(y[:, c:], ir)
+        torch.manual_seed(seed)
+        v5([rgb, ir], rgb_image=image)
+        assert got == tuple(bool(d) for d in v5.active_drop_mask[0].tolist())
+        seen.add(got)
+    assert seen == {(False, False), (True, False), (False, True)}  # never both streams at once

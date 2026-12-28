@@ -4,14 +4,16 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-1b4f9c.svg)](https://www.python.org/)
 [![PyTorch 2.0+](https://img.shields.io/badge/PyTorch-2.0%2B-ee4c2c.svg)](https://pytorch.org/)
 [![Backbone YOLO26-RGBT](https://img.shields.io/badge/Backbone-YOLO11%20%7C%20YOLO26--RGBT-1a2744.svg)](https://github.com/ultralytics/ultralytics)
-[![Unit Tests](https://img.shields.io/badge/Tests-23%2F23%20Passing-0f766e.svg)](tests/)
+[![Unit Tests](https://img.shields.io/badge/Tests-31%2F31%20Passing-0f766e.svg)](tests/)
 [![License AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
 
 ## Abstract
 
-`rgbt-reliability` is an open, reproducible research codebase for **cross-modal RGB + Thermal Infrared (IR) object detection, self-supervised shift registration, and online tracking** under glare, smoke, sensor dropout, and weak cross-sensor alignment. It documents a rigorous 4-cycle progression from **`GatedSpatialFusion_V3`** (`YOLOv11-RGBT`) through **`V4`** (deterministic spatial aleatoric uncertainty + bounded residual flow) and **`V5`** (**Reliability-Gated Concatenation + Squeeze-Excitation**), paired with **`YOLO26-RGBT-V5`** (`end2end=True`, DFL-free `reg_max=1` with `nn.Softplus()`, `STALAssigner`, constant-sum `ProgE2EDetectLoss`, `MuSGD`), self-supervised **`L_align`** shift registration, and **`UncertaintyAwareRGBTTracker` (`V1/V2/V3`)**.
+`rgbt-reliability` is an open, reproducible research codebase for **cross-modal RGB + Thermal Infrared (IR) object detection, self-supervised shift registration, and online tracking** under glare, smoke, sensor dropout, and weak cross-sensor alignment. It documents six research cycles, from **`GatedSpatialFusion_V3`** (`YOLOv11-RGBT`) through **`V4`** (deterministic spatial aleatoric uncertainty + bounded residual flow) and **`V5`** (**Reliability-Gated Concatenation + Squeeze-Excitation**), paired with **`YOLO26-RGBT-V5`** (`end2end=True`, DFL-free `reg_max=1` with `nn.Softplus()`, `STALAssigner`, constant-sum `ProgE2EDetectLoss`, `MuSGD`), self-supervised **`L_align`** shift registration, and **`UncertaintyAwareRGBTTracker` (`V1/V2/V3`)**.
 
 Every number, equation, parameter count, latency figure, and failure mode in this repository comes from source code and executed runs, with **no synthetic or fabricated metrics**. Most `mAP` values were scored with a faulty function and are too high; see the correction below.
+
+**Main finding so far:** on the full `M3FD_RGBT` split, `V5` is more robust than plain `Concat` when RGB is missing or the IR image is shifted, but most of that gain also appears when plain `Concat` is trained with the same modality dropout. A separate gain from the reliability gate has not been shown.
 
 ## Headline Results at a Glance
 
@@ -53,7 +55,7 @@ Standard dual-stream RGB-T detectors concatenate features naively (`Concat`), as
 
 ![Dual-stream RGB-T architecture overview](assets/figures/architecture_overview.png)
 
-| Capability | `GatedSpatialFusion_V3` | `GatedSpatialFusion_V4` | `GatedSpatialFusion_V5` *(Recommended)* |
+| Capability | `GatedSpatialFusion_V3` | `GatedSpatialFusion_V4` | `GatedSpatialFusion_V5` *(latest)* |
 | :--- | :--- | :--- | :--- |
 | **Alignment** | None | Residual flow (`grid_sample`) + `GroupNorm` reliability gate `R` | Same + self-supervised **`L_align`** |
 | **Uncertainty Head** | `Dropout2d(0.2)` (`0.0` at `eval()`) | Spatial aleatoric log-variance (active at `train()` & `eval()`) | Same (`0.980–0.997` AUROC) |
@@ -61,6 +63,8 @@ Standard dual-stream RGB-T detectors concatenate features naively (`Concat`), as
 | **Aggregation** | Additive `2C -> C` | Additive + zero-init residual | **Unit-gain `Concat` (`2C`) + `Conv1x1` + `SE`** |
 
 ![GatedSpatialFusion_V4 module diagram](assets/figures/gated_fusion_v4_block.png)
+
+`V5` is the latest fusion module, not a proven default. For a new project, start with `yolo26n-concat-dropout`: it has fewer parameters and no clear loss against `V5` on the full `M3FD_RGBT` split ([Section 8B](docs/BENCHMARKS.md)). It has not been tested on other datasets yet.
 
 Full layer-by-layer specifications and model YAML table: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -115,7 +119,7 @@ Complete tables (including hardware profiling, scratch vs. pretrained progressio
 
 #### Where the gain comes from
 
-`Concat + dropout` is the same `Concat` model trained with the modality dropout of `V5` (3 seeds, not in the repository yet).
+`Concat + dropout` is the same `Concat` model trained with the modality dropout of `V5` (3 seeds, `--variant yolo26n-concat-dropout`).
 
 | Condition (`mAP@50`) | `Concat` | `Concat + dropout` | `V5` | Gain from dropout (pp) | Further gain from the `V5` module (pp) |
 | :--- | :---: | :---: | :---: | :---: | :---: |
@@ -134,18 +138,9 @@ Complete tables (including hardware profiling, scratch vs. pretrained progressio
 
 Intervals, the `yolo11n` pair and the full setup: [docs/BENCHMARKS.md, Section 8](docs/BENCHMARKS.md).
 
-### High-Resolution `512px` Pretrained Benchmarks (`Colab Tesla T4`, `yolo11n.pt`, `seed=42`)
+### Earlier Results on Small Subsets (old `mAP`)
 
-*Old `mAP` values, not yet rescored (see the correction above). The `0.5000` AUROC of `Concat` is a placeholder, because it has no uncertainty output.*
-
-| Dataset (Split, Res, Ep) | Model | Clean `mAP@50` | `mAP@50:95` | Recall | Corrupt+Shift `mAP@50` | Drop-RGB `mAP@50` | Eval AUROC |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `M3FD_RGBT` (`400/120`, `512`, `30ep`) | `yolo11n-concat` | **`0.5713`** | **`0.3351`** | **`0.6480`** | **`0.3617`** (`63.3%`) | **`0.5625`** | `0.5000` |
-| `M3FD_RGBT` (`400/120`, `512`, `30ep`) | `yolo11n-v5` | `0.4650` | `0.2914` | `0.6294` | `0.3388` (**`72.9%`**) | `0.3957` | **`0.9890`** |
-| `M3FD_RGBT` (`400/120`, `512`, `30ep`) | `yolo26n-v5` (`o2m` aux) | **`0.4735`** | `0.2379` | `0.5890` | — | — | — |
-| `M3FD_RGBT` (`400/120`, `512`, `30ep`) | `yolo26n-v5` (`o2o` E2E) | `0.4102` | `0.2369` | `0.5818` | `0.2209` | `0.3745` (**`91.3%`**) | **`0.9968`** |
-| `NIICU_RGBT` (`140/40`, `512`, `20ep`) | `yolo11n-concat` | **`0.9492`** | **`0.4701`** | **`0.9286`** | `0.0522` | `0.8839` (`50:95=0.350`) | `0.5000` |
-| `NIICU_RGBT` (`140/40`, `512`, `20ep`) | **`yolo11n-v5`** | `0.9187` | `0.4371` | **`0.9286`** | `0.0272` | **`0.9047`** (`50:95=0.429`, **`+22.5%`**) | **`0.9826`** |
+The `512px` tables on small subsets (`M3FD_RGBT` `400/120` and `NIICU_RGBT` `140/40`, single seed) were scored with the faulty function and have not been rescored. They are in [docs/BENCHMARKS.md, Sections 3 and 4](docs/BENCHMARKS.md). Do not use them to compare models.
 
 ### Cycle-5 3-Seed `512px` Reliability, Cosine `L_align`, Coarse Registration & Quantization
 
@@ -170,7 +165,7 @@ Intervals, the `yolo11n` pair and the full setup: [docs/BENCHMARKS.md, Section 8
 ```text
 rgbt-reliability/
 ├── .github/workflows/ci.yml              # GitHub Actions CI (AST check + pytest)
-├── assets/figures/                       # 7 verified publication PNG figures
+├── assets/figures/                       # 8 PNG figures
 ├── benchmarks/
 │   ├── benchmark_anti_uav.py             # Real paired Anti-UAV-RGBT video benchmark
 │   ├── benchmark_registration.py         # CoarseRGBTRegistrar 4-scenario real benchmark
@@ -182,15 +177,17 @@ rgbt-reliability/
 │   └── data_vtmot.yaml
 ├── docs/
 │   ├── ARCHITECTURE.md                   # V3/V4/V5 & YOLO26-RGBT architecture spec
-│   ├── BENCHMARKS.md                     # Complete Cycles 1–4 evidence ledger
+│   ├── BENCHMARKS.md                     # Evidence ledger, Cycles 1–6
 │   ├── METHOD_MATH.md                    # Line-for-line equations & complexity
-│   └── RESEARCH_CRITIQUE_2026.md         # Literature review & honest cycle critiques
+│   ├── RESEARCH_CRITIQUE_2026.md         # Literature review & honest cycle critiques
+│   └── results/m3fd_100ep_corrected.json # Per-run scores behind BENCHMARKS Section 8
 ├── rgbt_core/
 │   ├── gate_supervision.py               # GatedDetectionLoss (V3/V4/V5)
 │   ├── mcf_utils.py                      # Legacy MCFTrainer & bbox_decode patch
 │   ├── registration.py                   # CoarseRGBTRegistrar (Scharr-ECC + safety gates)
 │   └── tracker.py                        # UncertaintyAwareRGBTTracker (V1/V2/V3)
 ├── tests/
+│   ├── test_benchmark_tables.py          # Section 8 tables against the stored runs
 │   ├── test_gated_fusion.py              # V3 fusion & loss tests
 │   └── test_yolo26_rgbt_v4.py            # V4/V5, YOLO26, L_align, Tracker V1–V3 tests
 ├── tools/
