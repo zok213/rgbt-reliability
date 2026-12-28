@@ -253,7 +253,44 @@ Both models use the same recipe, including `--align-loss-weight 5.0`, which make
 - **Head gap:** `one2many` minus `one2one` `Clean` `mAP@50` is `+0.65` / `+1.19` / `+2.72 pp` for `V5` and `+1.48` / `+1.78` / `+0.98 pp` for `Concat`, so `V5` does not narrow it.
 - **Cost:** `V5` has `4,564,452` parameters against `3,909,980` (`+17%`), and training took about `35%` longer (seeds `43` and `44`, two trainings sharing one machine).
 
-### B. Single-Seed Runs (`seed=42`, `mAP@50`)
+### B. Modality Dropout or Fusion Module? (`yolo26n`, seeds `42/43/44`, `mAP@50`)
+
+`V5` trains with modality dropout and the plain `Concat` model does not. A third model, `Concat + dropout`, adds the modality dropout of `V5` to the three `Concat` layers and changes nothing else. During training, each layer replaces the RGB or the IR features of a batch with a learnable vector. The probability rises from `0` to `0.15` over the first `35%` of the epochs, and a layer never drops both streams at once. This adds `1,024` parameters (`3,911,004` in total). This variant is not in the repository.
+
+| Condition | `Concat` | `Concat + dropout` | `V5` |
+| :--- | :---: | :---: | :---: |
+| `Clean` | `0.7127 ± 0.0021` | `0.7150 ± 0.0045` | `0.7089 ± 0.0082` |
+| `Glare-Only` | `0.6685 ± 0.0026` | `0.6745 ± 0.0050` | `0.6671 ± 0.0062` |
+| `Shift-Only` | `0.5611 ± 0.0172` | `0.5998 ± 0.0180` | `0.6024 ± 0.0197` |
+| `Corrupt+Shift` | `0.4092 ± 0.0204` | `0.4306 ± 0.0147` | `0.4268 ± 0.0185` |
+| `Drop-RGB` | `0.5500 ± 0.0219` | `0.5963 ± 0.0025` | `0.6104 ± 0.0142` |
+| `Clean`, `mAP@50:95` | `0.4555 ± 0.0053` | `0.4581 ± 0.0010` | `0.4469 ± 0.0044` |
+
+The lead of `V5` over `Concat` is split into two steps. **Dropout** is `Concat + dropout` minus `Concat`. **Module** is `V5` minus `Concat + dropout`, so it covers the fusion layers and their auxiliary losses.
+
+| Condition | Step | Per seed (pp) | Mean | 95% interval, images | 95% interval, independent seeds | Outcome |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| `Clean` | dropout | `+0.3` / `+0.8` / `−0.4` | `+0.2` | `[−1.2, +1.5]` | `[−0.7, +1.2]` | not clear |
+| `Clean` | module | `−0.2` / `−0.5` / `−1.1` | `−0.6` | `[−1.6, +0.4]` | `[−2.3, +1.1]` | not clear |
+| `Glare-Only` | dropout | `+1.0` / `+0.5` / `+0.4` | `+0.6` | `[−0.9, +2.0]` | `[−0.4, +1.6]` | not clear |
+| `Glare-Only` | module | `−0.6` / `−0.6` / `−1.1` | `−0.7` | `[−2.0, +0.6]` | `[−2.0, +0.5]` | not clear |
+| `Shift-Only` | dropout | `+4.5` / `+5.5` / `+1.6` | `+3.9` | `[+1.5, +5.9]` | `[−0.1, +7.9]` | **clear** |
+| `Shift-Only` | module | `−0.1` / `−1.6` / `+2.5` | `+0.3` | `[−1.3, +1.9]` | `[−4.0, +4.5]` | not clear |
+| `Corrupt+Shift` | dropout | `+2.0` / `+3.5` / `+1.0` | `+2.1` | `[+0.4, +3.8]` | `[−2.1, +6.3]` | **clear** |
+| `Corrupt+Shift` | module | `−1.0` / `−1.7` / `+1.5` | `−0.4` | `[−2.0, +1.1]` | `[−4.2, +3.5]` | not clear |
+| `Drop-RGB` | dropout | `+3.9` / `+7.0` / `+3.0` | `+4.6` | `[+2.7, +6.9]` | `[−0.7, +10.0]` | **clear** |
+| `Drop-RGB` | module | `+1.3` / `+2.9` / `+0.1` | `+1.4` | `[−0.2, +3.2]` | `[−2.0, +4.8]` | not clear |
+| `Clean`, `mAP@50:95` | dropout | `−0.1` / `−0.1` / `+0.9` | `+0.3` | `[−0.6, +1.3]` | `[−1.0, +1.5]` | not clear |
+| `Clean`, `mAP@50:95` | module | `−1.1` / `−1.5` / `−0.8` | `−1.1` | `[−2.1, −0.1]` | `[−2.1, −0.1]` | **clear** (lower) |
+
+*The rule was fixed before the `Concat + dropout` models were trained, but after the `V5` and `Concat` scores were known. **Clear:** the same sign in all three seeds, and the interval of the three-seed mean over blocks of neighbouring images excludes `0`. `Drop-RGB` is the main condition. No correction for multiple comparisons was applied.*
+
+- **Modality dropout explains most of the `V5` lead in these runs.** It gives `+4.6` of the `+6.0 pp` under `Drop-RGB` and `+3.9` of the `+4.1 pp` under `Shift-Only`.
+- **There is no clear gain from the fusion module.** This does not mean that its effect is zero. Under `Drop-RGB` it is positive in all three seeds, and the image interval allows up to about `+3 pp`.
+- **Three seeds are few.** The independent-seed intervals of the three clear dropout steps still include `0`, so the size of the dropout gain is uncertain.
+- **`Clean` `mAP@50:95` is lower with `V5`** than with `Concat + dropout` (`−1.1 pp`). This is a secondary result and only just passes the rule.
+
+### C. Single-Seed Runs (`seed=42`, `mAP@50`)
 
 | Model | Corrupted batches | `Clean` | `Glare-Only` | `Shift-Only` | `Corrupt+Shift` | `Drop-RGB` | `Clean` `mAP@50:95` | Recall |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -265,15 +302,15 @@ Both models use the same recipe, including `--align-loss-weight 5.0`, which make
 - **The `Clean` lead of `yolo26n-v5` over `yolo11n-concat` (`+5.3 pp`, `seed=42`) comes from the detector.** With `Concat` and `35%` corrupted batches in both, `yolo26n` is higher than `yolo11n` by `+4.4 pp` `[+1.4, +8.3]` on `Clean`, `+4.3 pp` `[+1.0, +8.0]` on `Glare-Only` and `+5.6 pp` `[+2.5, +9.0]` on `Drop-RGB`. This includes the backbone, the NMS-free head, the loss and the share of pretrained weights (`70%` against `50%`).
 - **The old function was too high by `5.7–10.1 pp` here.** It gave `0.7562` / `0.7586` / `0.7690` `Clean` `mAP@50` for `yolo11n-concat`, `yolo11n-v5` and `yolo26n-v5` (`seed=42`), against `0.6594` / `0.6577` / `0.7124` after the fix.
 
-### C. Limits
+### D. Limits
 
 - **Near-duplicate frames.** `415` of the `420` validation images have a neighbouring frame number (`±1`) in the training set. In a local sample, thermal frames one or two numbers apart had a median correlation of `0.90` (`17` pairs), against `0.40` for random pairs. The split comes with the dataset; scores on new scenes may be lower.
 - **Model selection.** `best.pt` was chosen on the same `420` images, with the old `compute_ap()` in every run.
-- **Mechanism.** `V5` trains with modality dropout and `Concat` does not, so the `Drop-RGB` gain belongs to the whole `V5` recipe and not to the gate alone.
+- **Mechanism.** Part B separates modality dropout from the rest of `V5`. It does not separate the gate, the flow, the channel attention and the auxiliary losses from each other.
 - **Training corruption matters.** The `yolo26n-concat` run with `35%` corrupted batches scored `0.5973` under `Shift-Only` and `0.5720` under `Drop-RGB`, higher than the `50%` run with the same seed (`0.5743` and `0.5606`). Part of the gap to `V5` may depend on this setting.
 - **Not general.** On `NIICU_RGBT` (Section 7C), `yolo11n-v5` was lower than `Concat` under `Drop-RGB` in all `12` pairs.
 
-### D. Reproduction
+### E. Reproduction
 
 ```bash
 python -u tools/train.py --variant yolo26n-v5 \
