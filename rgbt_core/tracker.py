@@ -29,7 +29,7 @@ except Exception:  # pragma: no cover
 def _xyxy_to_cxcywh(box: np.ndarray) -> np.ndarray:
     x1, y1, x2, y2 = box
     return np.array(
-        [0.5 * (x1 + x2), 0.5 * (y1 + y2), max(1e-3, x2 - x1), max(1e-3, y2 - y1)],
+        [0.5 * x1 + 0.5 * x2, 0.5 * y1 + 0.5 * y2, max(1e-3, x2 - x1), max(1e-3, y2 - y1)],
         dtype=np.float64,
     )
 
@@ -442,13 +442,18 @@ class UncertaintyAwareRGBTTracker:
             i_uncs = _sanitize_uncertainties(i_uncs)
 
         if n > 0:
-            cx_check = 0.5 * boxes[:, 0] + 0.5 * boxes[:, 2]
-            cy_check = 0.5 * boxes[:, 1] + 0.5 * boxes[:, 3]
-            w_check = boxes[:, 2] - boxes[:, 0]
-            h_check = boxes[:, 3] - boxes[:, 1]
+            with np.errstate(over="ignore", invalid="ignore"):
+                cx_check = 0.5 * boxes[:, 0] + 0.5 * boxes[:, 2]
+                cy_check = 0.5 * boxes[:, 1] + 0.5 * boxes[:, 3]
+                sum_x_check = boxes[:, 0] + boxes[:, 2]
+                sum_y_check = boxes[:, 1] + boxes[:, 3]
+                w_check = boxes[:, 2] - boxes[:, 0]
+                h_check = boxes[:, 3] - boxes[:, 1]
             derived_finite = (
                 np.isfinite(cx_check)
                 & np.isfinite(cy_check)
+                & np.isfinite(sum_x_check)
+                & np.isfinite(sum_y_check)
                 & np.isfinite(w_check)
                 & np.isfinite(h_check)
             )

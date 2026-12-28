@@ -31,10 +31,11 @@ def test_nonfinite_boxes_scores_filtered():
             [np.nan, 0.0, 10.0, 10.0],
             [5.0, 5.0, 15.0, 15.0],
             [-1e308, 0.0, 1e308, 10.0],  # finite coords whose width overflows to +inf
+            [1e308, 0.0, 1e308, 10.0],   # finite coords whose sum overflows to +inf
         ],
         dtype=float,
     )
-    scores = np.array([0.9, 0.8, np.inf, 0.95])
+    scores = np.array([0.9, 0.8, np.inf, 0.95, 0.95])
     out = t.update(boxes, scores)
     assert len(out) == 1
     assert out[0]["score"] == pytest.approx(0.9)
