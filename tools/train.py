@@ -33,7 +33,12 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "YOLOv11-RGBT"))
 
 from rgbt_core.gate_supervision import GatedDetectionLoss
-from ultralytics.nn.modules.block import GatedSpatialFusion_V3, GatedSpatialFusion_V4, GatedSpatialFusion_V5
+from ultralytics.nn.modules.block import (
+    ConcatDropout,
+    GatedSpatialFusion_V3,
+    GatedSpatialFusion_V4,
+    GatedSpatialFusion_V5,
+)
 from ultralytics.nn.tasks import DetectionModel
 from ultralytics.utils.ops import non_max_suppression
 from ultralytics.utils.yolo26_components import MuSGD, ProgE2EDetectLoss
@@ -43,6 +48,7 @@ VARIANT_CONFIGS = {
     "yolo11n-v3": ("YOLOv11-RGBT/ultralytics/cfg/models/11-RGBT/yolo11x-RGBT-gated-v3.yaml", "n", 4),
     "yolo11n-v5": ("YOLOv11-RGBT/ultralytics/cfg/models/11-RGBT/yolo11-RGBT-v5.yaml", "n", 4),
     "yolo26n-concat": ("YOLOv11-RGBT/ultralytics/cfg/models/26/yolo26-RGBT-concat.yaml", "n", 4),
+    "yolo26n-concat-dropout": ("YOLOv11-RGBT/ultralytics/cfg/models/26/yolo26-RGBT-concat-dropout.yaml", "n", 4),
     "yolo26n-v4": ("YOLOv11-RGBT/ultralytics/cfg/models/26/yolo26-RGBT-v4.yaml", "n", 4),
     "yolo26n-v5": ("YOLOv11-RGBT/ultralytics/cfg/models/26/yolo26-RGBT-v5.yaml", "n", 4),
     "yolo26s-v4": ("YOLOv11-RGBT/ultralytics/cfg/models/26/yolo26-RGBT-v4.yaml", "s", 4),
@@ -474,9 +480,9 @@ def load_pretrained_dual_stream(model: DetectionModel, ckpt_path: Path, variant:
 
 
 def set_fusion_dropout(model: nn.Module, p: float) -> None:
-    """Update modality dropout probability on all GatedSpatialFusion V3/V4/V5 layers."""
+    """Update modality dropout probability on all GatedSpatialFusion V3/V4/V5 and ConcatDropout layers."""
     for m in model.modules():
-        if isinstance(m, (GatedSpatialFusion_V3, GatedSpatialFusion_V4, GatedSpatialFusion_V5)):
+        if isinstance(m, (GatedSpatialFusion_V3, GatedSpatialFusion_V4, GatedSpatialFusion_V5, ConcatDropout)):
             m.dropout_prob = float(p)
 
 

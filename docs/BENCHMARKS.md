@@ -225,7 +225,7 @@ All Cycle-5 runs use commit `739b778` (with `M3FD` `seed=42` from identical hype
 
 ## 8. Cycle 6 — Full `M3FD_RGBT`, `512px`, 100 Epochs, Corrected `mAP`
 
-Every `mAP` value in this section is *corrected*: it comes from the fixed `compute_ap()` on stored predictions.
+Every `mAP` value in this section is *corrected*: it comes from the fixed `compute_ap()` on stored predictions. The scores of all `12` runs are in [results/m3fd_100ep_corrected.json](results/m3fd_100ep_corrected.json), and `tests/test_benchmark_tables.py` checks the tables below against that file.
 
 **Setup.** `Frencis/M3FD_RGBT` revision `9ccb505`, full split (`3,780` train / `420` val, `6` classes), `512×512`, `100` epochs, `batch=16`, `AdamW`, `lr=1e-3`, `yolo11n.pt` transfer, `--dropout-warmup --target-dropout 0.15 --shift-range 4`, AMP, `Tesla T4`. The first three trainings (`yolo11n-concat`, `yolo11n-v5`, `yolo26n-v5`, all `seed=42`) use commit `5f00e14`; the others use `c598334`, whose training code differs only in `compute_ap()`. Evaluation uses confidence `0.05` and the `one2one` head for `yolo26n`. `Shift-Only` rolls the IR image by `dx = 6`, `dy = 4` px, and the noise conditions are averaged over `3` noise seeds. Sample std uses `ddof=1`.
 
@@ -255,7 +255,7 @@ Both models use the same recipe, including `--align-loss-weight 5.0`, which make
 
 ### B. Modality Dropout or Fusion Module? (`yolo26n`, seeds `42/43/44`, `mAP@50`)
 
-`V5` trains with modality dropout and the plain `Concat` model does not. A third model, `Concat + dropout`, adds the modality dropout of `V5` to the three `Concat` layers and changes nothing else. During training, each layer replaces the RGB or the IR features of a batch with a learnable vector. The probability rises from `0` to `0.15` over the first `35%` of the epochs, and a layer never drops both streams at once. This adds `1,024` parameters (`3,911,004` in total). This variant is not in the repository.
+`V5` trains with modality dropout and the plain `Concat` model does not. A third model, `Concat + dropout`, adds the modality dropout of `V5` to the three `Concat` layers and changes nothing else. During training, each layer replaces the RGB or the IR features of a batch with a learnable vector. The probability rises from `0` to `0.15` over the first `35%` of the epochs, and a layer never drops both streams at once. This adds `1,024` parameters (`3,911,004` in total). In `eval()` the model is a plain `Concat` model.
 
 | Condition | `Concat` | `Concat + dropout` | `V5` |
 | :--- | :---: | :---: | :---: |
@@ -323,6 +323,8 @@ python -u tools/train.py --variant yolo26n-v5 \
 ```
 
 The `Concat` runs use the same command with `--variant yolo26n-concat`. Its model file, `yolo26-RGBT-concat.yaml`, is `yolo26-RGBT-v5.yaml` with only the three fusion layers (`25`–`27`) replaced by `Concat`.
+
+The `Concat + dropout` runs correspond to `--variant yolo26n-concat-dropout`. They were trained with a script that added the same layer at commit `c598334`; the variant was added to `tools/train.py` afterwards. It loads the three trained models and reproduces their stored detections on the `40` images checked, but a new training with the same seed will not give identical weights.
 
 The `yolo11n-concat` run used `--align-loss-weight 0.0`, which corrupts `35%` of the batches. A current checkout selects `best.pt` with the fixed `compute_ap()`, so the chosen epoch can differ from the runs above.
 

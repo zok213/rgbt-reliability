@@ -54,7 +54,7 @@ __all__ = (
     "SCDown",
     "TorchVision",
     "CrossAttentionShared","CrossMLCA","TensorSelector","CrossMLCAv2",
-    "GatedSpatialFusion","GatedSpatialFusion_V3","GatedSpatialFusion_V4","GatedSpatialFusion_V5",
+    "GatedSpatialFusion","GatedSpatialFusion_V3","GatedSpatialFusion_V4","GatedSpatialFusion_V5","ConcatDropout",
     'DiverseBranchBlock', 'WideDiverseBranchBlock', 'DeepDiverseBranchBlock','FeaturePyramidAggregationAttention','RecursionDiverseBranchBlock',
     "C3k2_DeepDBB","C3k2_DBB","C3k2_WDBB",'C2f_DeepDBB','C2f_WDBB','C2f_DBB','C3k_RDBB','C2f_RDBB','C3k2_RDBB',
     'ConvNormLayer', 'BasicBlock', 'BottleNeck', 'Blocks',
@@ -2213,6 +2213,38 @@ class GatedSpatialFusion_V5(GatedSpatialFusion_V4):
 
 
 
+
+
+class ConcatDropout(nn.Module):
+    """
+    Plain RGB/IR Concat with the training-time modality dropout of GatedSpatialFusion_V5.
+
+    During training, each call replaces the RGB or the IR features of the whole batch with a learnable
+    per-channel vector, each with probability `dropout_prob` and never both. In `eval()` the output is
+    exactly `torch.cat([rgb, ir], 1)`.
+    """
+
+    def __init__(self, c_rgb, c_ir, dropout_prob=0.15):
+        super().__init__()
+        self.dropout_prob = dropout_prob
+        self.E_rgb = nn.Parameter(torch.randn(1, c_rgb, 1, 1) * 0.3)
+        self.E_ir = nn.Parameter(torch.randn(1, c_ir, 1, 1) * 0.3)
+
+    def forward(self, x):
+        rgb, ir = x
+        if self.training and self.dropout_prob > 0:
+            drop_rgb = torch.rand(1).item() < self.dropout_prob
+            drop_ir = torch.rand(1).item() < self.dropout_prob
+            if drop_rgb and drop_ir:
+                if torch.rand(1).item() < 0.5:
+                    drop_rgb = False
+                else:
+                    drop_ir = False
+            if drop_rgb:
+                rgb = self.E_rgb.expand_as(rgb)
+            if drop_ir:
+                ir = self.E_ir.expand_as(ir)
+        return torch.cat([rgb, ir], 1)
 
 
 ######################################## C2f-DDB begin ########################################

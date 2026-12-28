@@ -21,7 +21,7 @@ from ultralytics.nn.modules import (
     C3TR,
     ELAN1, ELAN, ELAN_H, MP_1, MP_2, ELAN_t, SPPCSPCSIM, SPPELAN, SPPCSPC,
     OBB,
-    PSA, CrossAttentionShared, CrossMLCA, TensorSelector, CrossMLCAv2, GatedSpatialFusion, GatedSpatialFusion_V3, GatedSpatialFusion_V4, GatedSpatialFusion_V5, DeepDiverseBranchBlock, CBAM,
+    PSA, CrossAttentionShared, CrossMLCA, TensorSelector, CrossMLCAv2, GatedSpatialFusion, GatedSpatialFusion_V3, GatedSpatialFusion_V4, GatedSpatialFusion_V5, ConcatDropout, DeepDiverseBranchBlock, CBAM,
     RecursionDiverseBranchBlock,MANet, HyperComputeModule, MANet_FasterBlock, MANet_FasterCGLU, MANet_Star,
     C3k2_DeepDBB, C3k2_DBB, C3k2_WDBB, C2f_DeepDBB, C2f_WDBB, C2f_DBB, C3k_RDBB, C2f_RDBB, C3k2_RDBB, A2C2f,
     CrossC2f, CrossC3k2,
@@ -1113,6 +1113,9 @@ def parse_model(d, ch, verbose=True):  # model_dict, input_channels(3)
             args = [ch[f]]
         elif m is Concat:
             c2 = sum(ch[x] for x in f)
+        elif m is ConcatDropout:
+            c2 = sum(ch[x] for x in f)
+            args = [ch[f[0]], ch[f[1]], *args]
         elif m in (GatedSpatialFusion, GatedSpatialFusion_V3, GatedSpatialFusion_V4, GatedSpatialFusion_V5):
             c1 = sum(ch[x] for x in f)
             c2 = args[0]
