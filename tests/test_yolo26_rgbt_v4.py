@@ -577,3 +577,42 @@ def test_rgbt_dataset_cache_ram_parity(tmp_path):
     x_r, l_r = ds_ram[0]
     assert torch.allclose(x_d, x_r, atol=0.005)
     assert torch.allclose(l_d, l_r, atol=1e-6)
+
+
+def test_yolo26n_concat_is_v5_with_only_the_fusion_layers_replaced():
+    import yaml
+    from tools.train import VARIANT_CONFIGS, build_model
+    from ultralytics.nn.modules import Concat
+
+    cfg = {v: yaml.safe_load((ROOT / VARIANT_CONFIGS[v][0]).read_text(encoding="utf-8")) for v in ("yolo26n-concat", "yolo26n-v5")}
+    concat, v5 = cfg["yolo26n-concat"], cfg["yolo26n-v5"]
+    layers_c, layers_v5 = concat["backbone"] + concat["head"], v5["backbone"] + v5["head"]
+    assert len(layers_c) == len(layers_v5)
+    assert [i for i, (a, b) in enumerate(zip(layers_c, layers_v5)) if a != b] == [25, 26, 27]
+    assert all(layers_c[i] == [layers_v5[i][0], 1, "Concat", [1]] for i in (25, 26, 27))
+    assert {k: v for k, v in concat.items() if k != "backbone"} == {k: v for k, v in v5.items() if k != "backbone"}
+
+    torch.manual_seed(0)
+    model = build_model("yolo26n-concat", nc=6, device="cpu")
+    assert all(isinstance(model.model[i], Concat) for i in (25, 26, 27))
+    assert not any(isinstance(m, GatedSpatialFusion_V4) for m in model.modules())  # V5 is a subclass of V4
+    assert sum(p.numel() for p in model.parameters()) == 3_909_980
+
+    x = torch.rand(2, 4, 160, 160)
+    model.eval()
+    with torch.no_grad():
+        out = model(x)
+    assert (out[0] if isinstance(out, tuple) else out).shape[2] == 6
+
+    model.train()
+    batch = {
+        "img": x,
+        "batch_idx": torch.tensor([0.0, 1.0]),
+        "cls": torch.tensor([[0.0], [5.0]]),
+        "bboxes": torch.tensor([[0.5, 0.5, 0.2, 0.2], [0.25, 0.75, 0.1, 0.1]]),
+    }
+    loss, _ = GatedDetectionLoss(model, ProgE2EDetectLoss(model))(model(x), batch)
+    assert torch.isfinite(loss)
+    loss.backward()
+    grads = [model.model[i].conv.weight.grad for i in (2, 14)]  # RGB and IR stems
+    assert all(g is not None and g.abs().sum() > 0 for g in grads)

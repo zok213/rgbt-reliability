@@ -4,7 +4,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-1b4f9c.svg)](https://www.python.org/)
 [![PyTorch 2.0+](https://img.shields.io/badge/PyTorch-2.0%2B-ee4c2c.svg)](https://pytorch.org/)
 [![Backbone YOLO26-RGBT](https://img.shields.io/badge/Backbone-YOLO11%20%7C%20YOLO26--RGBT-1a2744.svg)](https://github.com/ultralytics/ultralytics)
-[![Unit Tests](https://img.shields.io/badge/Tests-22%2F22%20Passing-0f766e.svg)](tests/)
+[![Unit Tests](https://img.shields.io/badge/Tests-23%2F23%20Passing-0f766e.svg)](tests/)
 [![License AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
 
 ## Abstract
@@ -218,11 +218,10 @@ python tools/visualize_gates.py --brightness 0.15 --output gate_viz.png
 
 ## Candid Limitations & Next Steps
 
-- **What the full `M3FD_RGBT` runs do not show:** The `100ep` comparison on the full `3,780/420` split covers one dataset, one detector size and three seeds. Four points stay open:
+- **What the full `M3FD_RGBT` runs do not show:** The `100ep` comparison on the full `3,780/420` split covers one dataset, one detector size and three seeds. Three points stay open:
   - **Mechanism:** a `Concat` baseline with modality dropout is needed before the `Drop-RGB` gain can be credited to the reliability gate.
   - **Generality:** on `NIICU_RGBT` with `yolo11n`, `V5` was lower than `Concat` without RGB in all `12` pairs, the opposite of the `M3FD_RGBT` result. With `yolo11n` on `M3FD_RGBT` (one seed), no difference between the two is clear.
   - **Split:** almost every validation image is next to a training frame, and `best.pt` was selected on the same validation set, so a split by scene is needed.
-  - **Baseline config:** the `yolo26n-concat` model file is not in this repository yet; [Section 8](docs/BENCHMARKS.md) gives the three-line change.
 - **Cosine `L_align` has not shown an accuracy gain on `NIICU_RGBT`:** At `140/40`, `512px`, four 3-seed runs of `w=5.0 cosine` give lower corrected `Clean` `mAP@50` than `Concat` in `11` of `12` matched pairs (mean `−7.3 pp`), and `Shift-Only` changes of `+1.6` / `−17.3` / `−6.0` / `−13.7` `pp`. Without RGB, `yolo11n-v5` averages `0.05` against `0.29` for `Concat`, and scored `0.0000` in `5` of `12` trainings, so the earlier single-seed `Drop-RGB 0.7760` (`2.05×` `Concat`) did not replicate. These corrected values were recomputed from the saved precision and recall, which works here because the dataset has one class; on run B they agree with the fixed function to within `0.01`. Repeating the same seed can move `mAP@50` by more than `0.10` on `40` validation images, so the next step is the full `485`-image validation split with deterministic training.
 - **Coarse registration noise gate (hardened in `323cd7f`):** `CoarseRGBTRegistrar` (`min_ncc_after = 0.08`) cuts large translation/FoV/homography corner RMSE by `70.3%–94.9%` with **`100.0%` identity fallback** on corrupted/noise IR across all three benchmarks (`M3FD affine`, `M3FD homography`, `NIICU affine`).
 - **Hardware-in-the-loop TensorRT SDK:** Single-file `opset=17` (`dynamo=False`) ONNX export plus `FP16-weight` (`1.95×` smaller, `1.42×` faster CPU, zero mAP drop) and static `INT8 QDQ` (`3.38×` smaller) are now verified on `PyTorch 2.5.1` (`320px`) and `PyTorch 2.14.1+cu130` (`512px`). Native `trtexec` / Jetson Orin TensorRT engine profiling remains planned hardware work.
