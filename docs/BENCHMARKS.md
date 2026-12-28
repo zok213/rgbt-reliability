@@ -43,6 +43,8 @@ Zero-init `model.eval()` test on a composite half-night (left) / half-day (right
 
 ## 3. `Frencis/M3FD_RGBT` Full Scaling Progression (`6` classes)
 
+*Old `mAP`, single seed and small subsets. For the full split with corrected values and 3 seeds, see Section 8.*
+
 ### A. Cycle 2 — From Scratch (`240/80`, `320×320`, `15ep`, `seed=42`, `MX550`)
 
 | Model | Params | Clean `mAP@50` | `mAP@50:95` | Recall | Corrupt+Shift `mAP@50` | Drop-RGB `mAP@50` | Eval AUROC |
@@ -146,7 +148,7 @@ All Cycle-5 runs use commit `739b778` (with `M3FD` `seed=42` from identical hype
 | `yolo26n-v5` (`o2o`) | `0.4162 ± 0.0087` | `0.2293 ± 0.0106` | `0.6132 ± 0.0293` | `0.3767 ± 0.0107` | `0.2594 ± 0.0367` | `0.3671 ± 0.0333` | **`0.9933 ± 0.0050`** |
 | `yolo26n-v5` (`o2m` aux) | `0.4599 ± 0.0355` | — | — | — | — | — | — |
 
-*Old `mAP`. \*`Glare-Only` and `Shift-Only` decoupled evaluation modes were evaluated on seeds `43` and `44` (`n=2`).*
+*Old `mAP`; Section 8 has corrected 3-seed values on the full split. \*`Glare-Only` and `Shift-Only` decoupled evaluation modes were evaluated on seeds `43` and `44` (`n=2`).*
 
 ### B. `yolo26n-v5` Longer-Horizon `o2m -> o2o` Head-Gap Trajectory (`M3FD_RGBT`, `seed=42`, `Tesla T4`)
 
@@ -221,7 +223,81 @@ All Cycle-5 runs use commit `739b778` (with `M3FD` `seed=42` from identical hype
 
 ---
 
-## 8. Exact Reproduction Commands
+## 8. Cycle 6 — Full `M3FD_RGBT`, `512px`, 100 Epochs, Corrected `mAP`
+
+Every `mAP` value in this section is *corrected*: it comes from the fixed `compute_ap()` on stored predictions.
+
+**Setup.** `Frencis/M3FD_RGBT` revision `9ccb505`, full split (`3,780` train / `420` val, `6` classes), `512×512`, `100` epochs, `batch=16`, `AdamW`, `lr=1e-3`, `yolo11n.pt` transfer, `--dropout-warmup --target-dropout 0.15 --shift-range 4`, AMP, `Tesla T4`. The first three trainings (`yolo11n-concat`, `yolo11n-v5`, `yolo26n-v5`, all `seed=42`) use commit `5f00e14`; the others use `c598334`, whose training code differs only in `compute_ap()`. Evaluation uses confidence `0.05` and the `one2one` head for `yolo26n`. `Shift-Only` rolls the IR image by `dx = 6`, `dy = 4` px, and the noise conditions are averaged over `3` noise seeds. Sample std uses `ddof=1`.
+
+### A. `V5` against `Concat` on `yolo26n` (seeds `42/43/44`, `mAP@50`)
+
+Both models use the same recipe, including `--align-loss-weight 5.0`, which makes the trainer corrupt `50%` of the batches. `Concat` has no flow output, so its alignment loss is zero. Differences are in percentage points.
+
+| Condition | `yolo26n-concat` | `yolo26n-v5` | `V5 − Concat`, per seed | Mean | 95% interval, paired seeds | 95% interval, independent seeds | Outcome |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `Clean` | `0.7127 ± 0.0021` | `0.7089 ± 0.0082` | `+0.1` / `+0.3` / `−1.6` | `−0.4` | `[−2.9, +2.2]` | `[−2.3, +1.5]` | not shown |
+| `Glare-Only` | `0.6685 ± 0.0026` | `0.6671 ± 0.0062` | `+0.4` / `−0.1` / `−0.7` | `−0.1` | `[−1.5, +1.2]` | `[−1.4, +1.2]` | not shown |
+| `Shift-Only` | `0.5611 ± 0.0172` | `0.6024 ± 0.0197` | `+4.4` / `+3.9` / `+4.1` | `+4.1` | `[+3.5, +4.8]` | `[−0.1, +8.3]` | **shown** |
+| `Corrupt+Shift` | `0.4092 ± 0.0204` | `0.4268 ± 0.0185` | `+1.0` / `+1.8` / `+2.5` | `+1.8` | `[−0.1, +3.6]` | `[−2.7, +6.2]` | repeated |
+| `Drop-RGB` | `0.5500 ± 0.0219` | `0.6104 ± 0.0142` | `+5.1` / `+9.9` / `+3.1` | `+6.0` | `[−2.7, +14.7]` | `[+1.6, +10.5]` | **repeated** |
+| `Clean`, `mAP@50:95` | `0.4555 ± 0.0053` | `0.4469 ± 0.0044` | `−1.2` / `−1.6` / `+0.1` | `−0.9` | `[−3.1, +1.4]` | `[−2.0, +0.2]` | not shown |
+
+*Outcome follows a rule fixed before seeds `43` and `44` were trained. **Shown:** the paired-seed interval excludes `0`. **Repeated:** both new seeds have the sign of `seed=42`, and the interval of their mean over blocks of neighbouring images excludes `0`. The independent-seed interval (Welch) was added afterwards as a stricter check of `Shift-Only`. No correction for multiple comparisons was applied.*
+
+- **`Clean` and `Glare-Only`: no gain from `V5`.** The differences are small and change sign between seeds.
+- **`Drop-RGB`: `V5` is higher in all three seeds**, by `+3.1` to `+9.9 pp`. Over the two new seeds the image interval is `[+4.2, +9.3]`. The gain also appears in `mAP@50:95` (`+3.1 pp`).
+- **`Shift-Only`: `V5` is higher by about `4 pp` in all three seeds** (`+3.4 pp` in `mAP@50:95`), but the independent-seed interval just includes `0`.
+- **`Corrupt+Shift`: a small gain** (`+1.8 pp`) with the same sign in all three seeds. It should not be relied on.
+- **Flow still does not align the images.** Flow MAE under shift is `6.56` / `6.64` / `6.76 px`, against `5.0 px` for predicting no shift.
+- **Corruption detection is near perfect on this test** (`0.9996–0.9998` AUROC), but the test uses the same kind of half-frame noise as training. It does not show detection of other faults.
+- **Head gap:** `one2many` minus `one2one` `Clean` `mAP@50` is `+0.65` / `+1.19` / `+2.72 pp` for `V5` and `+1.48` / `+1.78` / `+0.98 pp` for `Concat`, so `V5` does not narrow it.
+- **Cost:** `V5` has `4,564,452` parameters against `3,909,980` (`+17%`), and training took about `35%` longer (seeds `43` and `44`, two trainings sharing one machine).
+
+### B. Single-Seed Runs (`seed=42`, `mAP@50`)
+
+| Model | Corrupted batches | `Clean` | `Glare-Only` | `Shift-Only` | `Corrupt+Shift` | `Drop-RGB` | `Clean` `mAP@50:95` | Recall |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `yolo11n-concat` | `35%` | `0.6594` | `0.6211` | `0.5704` | `0.4455` | `0.5157` | `0.4387` | `0.7539` |
+| `yolo11n-v5` | `50%` | `0.6577` | `0.6217` | `0.5877` | `0.4370` | `0.5345` | `0.4321` | `0.7592` |
+| `yolo26n-concat` | `35%` | `0.7037` | `0.6637` | `0.5973` | `0.4489` | `0.5720` | `0.4518` | `0.8211` |
+
+- **On `yolo11n`, no difference between `V5` and `Concat` is clear.** The intervals over images are `[−2.6, +2.5]` for `Clean`, `[−0.5, +4.9]` for `Shift-Only` and `[−0.5, +3.7]` for `Drop-RGB`. The two runs also differ in the share of corrupted batches.
+- **The `Clean` lead of `yolo26n-v5` over `yolo11n-concat` (`+5.3 pp`, `seed=42`) comes from the detector.** With `Concat` and `35%` corrupted batches in both, `yolo26n` is higher than `yolo11n` by `+4.4 pp` `[+1.4, +8.3]` on `Clean`, `+4.3 pp` `[+1.0, +8.0]` on `Glare-Only` and `+5.6 pp` `[+2.5, +9.0]` on `Drop-RGB`. This includes the backbone, the NMS-free head, the loss and the share of pretrained weights (`70%` against `50%`).
+- **The old function was too high by `5.7–10.1 pp` here.** It gave `0.7562` / `0.7586` / `0.7690` `Clean` `mAP@50` for `yolo11n-concat`, `yolo11n-v5` and `yolo26n-v5` (`seed=42`), against `0.6594` / `0.6577` / `0.7124` after the fix.
+
+### C. Limits
+
+- **Near-duplicate frames.** `415` of the `420` validation images have a neighbouring frame number (`±1`) in the training set. In a local sample, thermal frames one or two numbers apart had a median correlation of `0.90` (`17` pairs), against `0.40` for random pairs. The split comes with the dataset; scores on new scenes may be lower.
+- **Model selection.** `best.pt` was chosen on the same `420` images, with the old `compute_ap()` in every run.
+- **Mechanism.** `V5` trains with modality dropout and `Concat` does not, so the `Drop-RGB` gain belongs to the whole `V5` recipe and not to the gate alone.
+- **Training corruption matters.** The `yolo26n-concat` run with `35%` corrupted batches scored `0.5973` under `Shift-Only` and `0.5720` under `Drop-RGB`, higher than the `50%` run with the same seed (`0.5743` and `0.5606`). Part of the gap to `V5` may depend on this setting.
+- **Not general.** On `NIICU_RGBT` (Section 7C), `yolo11n-v5` was lower than `Concat` under `Drop-RGB` in all `12` pairs.
+
+### D. Reproduction
+
+```bash
+python -u tools/train.py --variant yolo26n-v5 \
+  --train-images data/m3fd_full/train/images --train-labels data/m3fd_full/train/labels \
+  --val-images data/m3fd_full/val/images --val-labels data/m3fd_full/val/labels \
+  --nc 6 --imgsz 512 --epochs 100 --batch 16 --lr 0.001 --seed 42 --optimizer adamw \
+  --pretrained weights/yolo11n.pt --dropout-warmup --target-dropout 0.15 --shift-range 4 \
+  --align-loss-weight 5.0 --align-schedule cosine --align-min-ratio 0.05 --align-hold-frac 0.20 \
+  --workers 2 --cache-ram --amp --eval-interval 10 --out-dir runs/m3fd_full_yolo26n_v5
+```
+
+`yolo26n-concat` is not a `--variant` of `tools/train.py` yet. It is `yolo26-RGBT-v5.yaml` with the three fusion layers replaced:
+
+```yaml
+  - [[6, 18], 1, Concat, [1]]     # 25, was GatedSpatialFusion_V5
+  - [[8, 20], 1, Concat, [1]]     # 26, was GatedSpatialFusion_V5
+  - [[12, 24], 1, Concat, [1]]    # 27, was GatedSpatialFusion_V5
+```
+
+The `yolo11n-concat` run used `--align-loss-weight 0.0`, which corrupts `35%` of the batches. A current checkout selects `best.pt` with the fixed `compute_ap()`, so the chosen epoch can differ from the runs above.
+
+---
+
+## 9. Exact Reproduction Commands
 
 ```bash
 # Unit & integration tests
