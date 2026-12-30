@@ -4,8 +4,10 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-1b4f9c.svg)](https://www.python.org/)
 [![PyTorch 2.0+](https://img.shields.io/badge/PyTorch-2.0%2B-ee4c2c.svg)](https://pytorch.org/)
 [![Backbone YOLO26-RGBT](https://img.shields.io/badge/Backbone-YOLO11%20%7C%20YOLO26--RGBT-1a2744.svg)](https://github.com/ultralytics/ultralytics)
-[![Unit Tests](https://img.shields.io/badge/Tests-31%2F31%20Passing-0f766e.svg)](tests/)
+[![Unit Tests](https://img.shields.io/badge/Tests-37%2F37%20Passing-0f766e.svg)](tests/)
 [![License AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
+
+![Dual-stream RGB-T architecture overview](assets/figures/architecture_overview.png)
 
 ## Abstract
 
@@ -52,8 +54,6 @@ Standard dual-stream RGB-T detectors concatenate features naively (`Concat`), as
 4. **Shift alignment on tiny aerial UAV targets (`NIICU_RGBT`), not solved:** In a single-seed `320px` ablation, an IR shift (`dx = 6`, `dy = 4` px), not glare, broke `Concat` (`0.6866 -> 0.0713`, old `mAP@50`), and unsupervised `flow_conv` diverged (`61.82 px` MAE). Self-supervised **`L_align`** lowered that error to `16.04 px`, but both values are worse than predicting no shift at all, which scores `5.0 px` on this test. `L_align` therefore does not align the two images yet. The earlier claim of `3.75×` `Concat` under shift used the old `mAP` and was not reproduced at `512px` in four 3-seed runs ([Section 7C](docs/BENCHMARKS.md)).
 
 ## Architecture Overview
-
-![Dual-stream RGB-T architecture overview](assets/figures/architecture_overview.png)
 
 | Capability | `GatedSpatialFusion_V3` | `GatedSpatialFusion_V4` | `GatedSpatialFusion_V5` *(latest)* |
 | :--- | :--- | :--- | :--- |
