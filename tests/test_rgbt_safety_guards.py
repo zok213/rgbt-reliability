@@ -102,3 +102,49 @@ def test_registration_invalid_params():
         CoarseRGBTRegistrar(max_disp_frac=0.0)
     with pytest.raises(ValueError, match="max_disp_frac"):
         CoarseRGBTRegistrar(max_disp_frac=float("nan"))
+
+
+def test_registration_nan_pixels_in_255_scale_float_preserves_edges():
+    rgb = np.zeros((16, 16), dtype=np.float32)
+    rgb[:, 8:] = 200.0
+    rgb[0, 0] = np.nan
+    rgb[1, 1] = np.inf
+    edges = compute_modality_invariant_edges(rgb)
+    assert edges.shape == (16, 16)
+    assert np.all(np.isfinite(edges))
+    assert float(edges[:, 7:9].max()) > 0.5
+
+
+def test_registration_extra_invalid_params():
+    with pytest.raises(ValueError, match="max_iter"):
+        CoarseRGBTRegistrar(max_iter=0)
+    with pytest.raises(ValueError, match="eps"):
+        CoarseRGBTRegistrar(eps=0.0)
+    with pytest.raises(ValueError, match="blur_sigma"):
+        CoarseRGBTRegistrar(blur_sigma=-1.0)
+    with pytest.raises(ValueError, match="min_edge_std"):
+        CoarseRGBTRegistrar(min_edge_std=float("nan"))
+
+
+def test_tracker_joseph_covariance_stays_symmetric_psd():
+    t = UncertaintyAwareRGBTTracker()
+    for i in range(50):
+        unc = 0.0 if i % 2 == 0 else UNC_CAP
+        boxes = np.array([[i * 1.0, i * 0.5, i * 1.0 + 20.0, i * 0.5 + 30.0]], dtype=float)
+        t.update(boxes, np.array([0.9]), uncertainties=np.array([unc]))
+    assert len(t.tracks) == 1
+    P = t.tracks[0].P
+    assert np.all(np.isfinite(P))
+    assert np.allclose(P, P.T, atol=1e-10)
+    assert float(np.min(np.linalg.eigvalsh(P))) > 0.0
+
+
+def test_tracker_rejects_length_mismatch_and_inverted_boxes():
+    t = UncertaintyAwareRGBTTracker()
+    with pytest.raises(ValueError, match="scores length"):
+        t.update(np.array([[0.0, 0.0, 10.0, 10.0]]), np.array([0.9, 0.8]))
+
+    boxes = np.array([[0.0, 0.0, 20.0, 20.0], [50.0, 50.0, 10.0, 10.0], [5.0, 5.0, 5.0, 15.0]], dtype=float)
+    out = t.update(boxes, np.array([0.9, 0.9, 0.9]))
+    assert len(out) == 1
+    assert out[0]["track_id"] == 1

@@ -244,12 +244,17 @@ class UncertaintyAwareRGBTTracker:
         R = self._R_base * (1.0 + self.unc_r_scale * unc_clamped)
         y = z - self._H @ t.x
         S = self._H @ t.P @ self._H.T + R
-        K = t.P @ self._H.T @ np.linalg.inv(S)
+        PHt = t.P @ self._H.T
+        try:
+            K = np.linalg.solve(S.T, PHt.T).T
+        except np.linalg.LinAlgError:
+            K = PHt @ np.linalg.pinv(S)
         t.x = t.x + K @ y
         t.x[2] = max(1e-3, t.x[2])
         t.x[3] = max(1e-3, t.x[3])
-        I = np.eye(8, dtype=np.float64)
-        t.P = (I - K @ self._H) @ t.P
+        I_KH = np.eye(8, dtype=np.float64) - K @ self._H
+        P_new = I_KH @ t.P @ I_KH.T + K @ R @ K.T
+        t.P = 0.5 * (P_new + P_new.T)
 
         t.score = float(score)
         t.cls_id = int(cls_id)
@@ -422,17 +427,33 @@ class UncertaintyAwareRGBTTracker:
         boxes = np.asarray(boxes, dtype=np.float64).reshape(-1, 4)
         scores = np.asarray(scores, dtype=np.float64).reshape(-1)
         n = len(boxes)
+        if len(scores) != n:
+            raise ValueError(f"scores length ({len(scores)}) must match boxes length ({n})")
         cls_ids = np.zeros(n, dtype=np.int64) if cls_ids is None else np.asarray(cls_ids, dtype=np.int64)
+        if len(cls_ids) != n:
+            raise ValueError(f"cls_ids length ({len(cls_ids)}) must match boxes length ({n})")
         uncertainties = (
             np.zeros(n, dtype=np.float64)
             if uncertainties is None
             else np.asarray(uncertainties, dtype=np.float64)
         )
+        if len(uncertainties) != n:
+            raise ValueError(f"uncertainties length ({len(uncertainties)}) must match boxes length ({n})")
         embs = None if embeddings is None else np.asarray(embeddings, dtype=np.float64)
+        if embs is not None and len(embs) != n:
+            raise ValueError(f"embeddings length ({len(embs)}) must match boxes length ({n})")
         r_embs = None if rgb_embeddings is None else np.asarray(rgb_embeddings, dtype=np.float64)
+        if r_embs is not None and len(r_embs) != n:
+            raise ValueError(f"rgb_embeddings length ({len(r_embs)}) must match boxes length ({n})")
         i_embs = None if ir_embeddings is None else np.asarray(ir_embeddings, dtype=np.float64)
+        if i_embs is not None and len(i_embs) != n:
+            raise ValueError(f"ir_embeddings length ({len(i_embs)}) must match boxes length ({n})")
         r_uncs = None if rgb_uncertainties is None else np.asarray(rgb_uncertainties, dtype=np.float64)
+        if r_uncs is not None and len(r_uncs) != n:
+            raise ValueError(f"rgb_uncertainties length ({len(r_uncs)}) must match boxes length ({n})")
         i_uncs = None if ir_uncertainties is None else np.asarray(ir_uncertainties, dtype=np.float64)
+        if i_uncs is not None and len(i_uncs) != n:
+            raise ValueError(f"ir_uncertainties length ({len(i_uncs)}) must match boxes length ({n})")
         decoupled = r_embs is not None and i_embs is not None
 
         uncertainties = _sanitize_uncertainties(uncertainties)
@@ -457,7 +478,13 @@ class UncertaintyAwareRGBTTracker:
                 & np.isfinite(w_check)
                 & np.isfinite(h_check)
             )
-            valid_mask = np.all(np.isfinite(boxes), axis=1) & np.isfinite(scores) & derived_finite
+            valid_mask = (
+                np.all(np.isfinite(boxes), axis=1)
+                & np.isfinite(scores)
+                & derived_finite
+                & (w_check > 0.0)
+                & (h_check > 0.0)
+            )
             if not valid_mask.all():
                 idx = np.where(valid_mask)[0]
                 boxes = boxes[idx]

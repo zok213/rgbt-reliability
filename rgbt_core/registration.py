@@ -54,7 +54,9 @@ def compute_modality_invariant_edges(img: np.ndarray, blur_sigma: float = 1.2) -
         gray = arr.astype(np.float32) / 255.0
     else:
         gray = arr.astype(np.float32)
-        gmax = float(np.max(gray)) if gray.size else 1.0
+        finite_vals = gray[np.isfinite(gray)]
+        gmax = float(np.max(finite_vals)) if finite_vals.size else 1.0
+        gray = np.nan_to_num(gray, nan=0.0, posinf=gmax, neginf=0.0)
         if gmax > 1.5:
             gray = gray / (65535.0 if gmax > 255.5 else 255.0)
         gray = np.clip(gray, 0.0, 1.0)
@@ -207,15 +209,23 @@ class CoarseRGBTRegistrar:
         if not self.scales:
             raise ValueError('scales must contain at least one value in (0, 1]')
         self.max_iter = int(max_iter)
+        if self.max_iter < 1:
+            raise ValueError("max_iter must be >= 1")
         self.eps = float(eps)
+        if not math.isfinite(self.eps) or self.eps <= 0.0:
+            raise ValueError("eps must be finite and > 0")
         self.min_ncc_gain = float(min_ncc_gain)
         self.min_ncc_after = float(min_ncc_after)
         self.min_edge_std = float(min_edge_std)
+        if not math.isfinite(self.min_edge_std) or self.min_edge_std < 0.0:
+            raise ValueError("min_edge_std must be finite and >= 0")
         self.max_disp_frac = float(max_disp_frac)
         if not math.isfinite(self.max_disp_frac) or self.max_disp_frac <= 0.0:
             raise ValueError('max_disp_frac must be finite and > 0')
         self.use_phase_init = bool(use_phase_init)
         self.blur_sigma = float(blur_sigma)
+        if not math.isfinite(self.blur_sigma) or self.blur_sigma < 0.0:
+            raise ValueError("blur_sigma must be finite and >= 0")
 
     def estimate(self, rgb_img: np.ndarray, ir_img: np.ndarray) -> tuple[np.ndarray, float, float, bool, str]:
         """Estimate coarse warp mapping RGB (template) -> IR (input) coordinates."""
